@@ -193,6 +193,20 @@ def klasifikasi_undertone(hue):
         return "dingin"
     return "netral"
 
+MIN_KEYAKINAN = 0.60   # di bawah ini hasil tidak ditampilkan (sama dengan batas di ethics_audit.py)
+
+
+def hitung_keyakinan(hue):
+    """Keyakinan 0,5 sampai 1,0 berdasarkan jarak hue ke batas kelas terdekat.
+    Heuristik jarak, bukan probabilitas terkalibrasi."""
+    lebar = max(HUE_HANGAT_MIN - HUE_DINGIN_MAKS, 1.0)
+    if hue >= HUE_HANGAT_MIN:
+        jarak = hue - HUE_HANGAT_MIN
+    elif hue <= HUE_DINGIN_MAKS:
+        jarak = HUE_DINGIN_MAKS - hue
+    else:
+        jarak = min(hue - HUE_DINGIN_MAKS, HUE_HANGAT_MIN - hue)
+    return round(0.5 + 0.5 * min(1.0, jarak / lebar), 2)
 
 def klasifikasi_kecerahan(L):
     if L >= L_TERANG_MIN:
@@ -251,6 +265,7 @@ def analisis_foto(data: bytes, path_model=None, detektor=None) -> dict:
     return {
         "musim": pilih_musim(undertone, hue, L),
         "undertone": undertone,
+        "keyakinan": hitung_keyakinan(hue),
         "kecerahan": klasifikasi_kecerahan(L),
         "kontras": klasifikasi_kontras(selisih),
         # nilai mentah, berguna untuk kalibrasi dan pengujian

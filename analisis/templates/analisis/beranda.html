@@ -1,7 +1,15 @@
 {% extends "analisis/base.html" %}
 {% load static %}
 
-{% block head %}<link rel="stylesheet" href="{% static 'analisis/css/beranda.css' %}">{% endblock %}
+{% block head %}<link rel="stylesheet" href="{% static 'analisis/css/beranda.css' %}">
+<style>
+.consent{border:1px solid rgba(0,0,0,.1);border-radius:12px;padding:12px 16px;margin:0 0 14px;background:rgba(255,255,255,.6);max-width:500px}
+.consent__title{font-weight:600;font-size:.95rem;margin:0 0 5px}
+.consent__list{margin:0 0 9px;padding-left:18px;font-size:.86rem;line-height:1.5;color:#6f6569}
+.consent__check{display:flex;gap:8px;align-items:flex-start;cursor:pointer;font-size:.88rem}
+.consent__check input{margin-top:3px}
+.consent__error{color:#a32d2d;margin:6px 0 0;font-size:.85rem}
+</style>{% endblock %}
 
 {% block content %}
   <main id="konten">
@@ -14,6 +22,19 @@
             Analisis undertone dan karakter warna wajah dalam hitungan detik,
             lalu dapatkan palet serta rekomendasi fashion yang terasa personal.
           </p>
+          <div class="consent" id="consent-box">
+            <p class="consent__title">Sebelum mulai, mohon baca ini</p>
+            <ul class="consent__list">
+              <li>Foto wajah hanya dipakai untuk menganalisis undertone kulit.</li>
+              <li>Foto tidak disimpan dan tidak dibagikan, serta dihapus setelah analisis selesai.</li>
+              <li>Hasil adalah estimasi dan dipengaruhi pencahayaan, kamera, dan makeup. Ini bukan penilaian tentang diri Anda.</li>
+            </ul>
+            <label class="consent__check">
+              <input type="checkbox" id="consent-check">
+              <span>Saya mengerti dan setuju foto saya dianalisis untuk tujuan di atas.</span>
+            </label>
+            <p class="consent__error" id="consent-error" role="alert" hidden>Centang persetujuan dulu untuk melanjutkan.</p>
+          </div>
           <div class="hero__actions">
             <label class="button button--primary" for="photo-input">
               <span aria-hidden="true">↥</span> Unggah foto
@@ -197,4 +218,36 @@
 {% block scripts %}
   <script src="{% static 'analisis/js/photo.js' %}"></script>
   <script src="{% static 'analisis/js/beranda.js' %}"></script>
+  <script>
+  (function () {
+    var cek = document.getElementById("consent-check");
+    var err = document.getElementById("consent-error");
+    var KAMERA = "{% url 'analisis:kamera' %}";
+    function cookie(n) {
+      var m = document.cookie.match("(^|;)\\s*" + n + "=([^;]*)");
+      return m ? decodeURIComponent(m[2]) : "";
+    }
+    function kirim(nilai) {
+      var f = new FormData();
+      f.append("setuju", nilai ? "1" : "0");
+      return fetch("{% url 'analisis:setuju' %}", {
+        method: "POST", body: f, credentials: "same-origin", keepalive: true,
+        headers: { "X-CSRFToken": cookie("csrftoken") }
+      });
+    }
+    cek.addEventListener("change", function () {
+      err.hidden = cek.checked;
+      kirim(cek.checked);
+    });
+    document.addEventListener("click", function (e) {
+      var t = e.target.closest('label[for="photo-input"], #photo-input, a[href="' + KAMERA + '"]');
+      if (t && !cek.checked) {
+        e.preventDefault();
+        e.stopImmediatePropagation();
+        err.hidden = false;
+        cek.focus();
+      }
+    }, true);
+  })();
+  </script>
 {% endblock %}

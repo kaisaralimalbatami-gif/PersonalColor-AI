@@ -14,11 +14,24 @@ from . import data, services
 from .forms import KirimHasilForm
 
 SESSION_KEY = "hasil_analisis"
+SESSION_PERSETUJUAN = "persetujuan_foto"
 
 
+@ensure_csrf_cookie
 def beranda(request):
     """Halaman utama: tombol "Unggah foto" dan "Gunakan kamera"."""
+    request.session.pop(SESSION_PERSETUJUAN, None)   # persetujuan diminta ulang tiap analisis
     return render(request, "analisis/beranda.html")
+
+
+@require_POST
+def setuju(request):
+    """Catat persetujuan pengguna di sesi (bukan di basis data)."""
+    if request.POST.get("setuju") == "1":
+        request.session[SESSION_PERSETUJUAN] = True
+    else:
+        request.session.pop(SESSION_PERSETUJUAN, None)
+    return JsonResponse({"ok": True})
 
 
 @require_http_methods(["GET", "POST"])
@@ -146,6 +159,8 @@ def proses(request):
 @require_POST
 def api_analisis(request):
     """Terima foto, analisis di memori, simpan HASIL (bukan foto) di sesi."""
+    if not request.session.get(SESSION_PERSETUJUAN):
+        return JsonResponse({"ok": False, "kode": "persetujuan"}, status=403)
     foto = request.FILES.get("foto")
     if foto is None:
         return JsonResponse({"ok": False, "kode": "format"}, status=400)
@@ -153,8 +168,25 @@ def api_analisis(request):
         hasil = services.analisis_foto(foto.read(), path_model=getattr(settings, "MEDIAPIPE_FACE_MODEL", None))
     except services.AnalisisError as err:
         return JsonResponse({"ok": False, "kode": err.kode}, status=422 if err.kode != "server" else 500)
+    if hasil["keyakinan"] < services.MIN_KEYAKINAN:
+        request.session.pop(SESSION_KEY, None)   # hasil tidak dipaksakan
+        return JsonResponse({"ok": False, "kode": "keyakinan_rendah"}, status=422)
     request.session[SESSION_KEY] = hasil
     return JsonResponse({"ok": True})
+
+
+def _alasan(ringkas):
+    """Satu kalimat dasar penentuan undertone (transparansi)."""
+    hue = (ringkas.get("metrik") or {}).get("hue")
+    if hue is None:
+        return ""
+    dingin, hangat = services.HUE_DINGIN_MAKS, services.HUE_HANGAT_MIN
+    if ringkas["undertone"] == "hangat":
+        return f"Undertone terbaca hangat karena nilai hue kulit ({hue:.0f}) berada di atas batas hangat ({hangat:.0f})."
+    if ringkas["undertone"] == "dingin":
+        return f"Undertone terbaca dingin karena nilai hue kulit ({hue:.0f}) berada di bawah batas dingin ({dingin:.0f})."
+    return (f"Undertone terbaca netral karena nilai hue kulit ({hue:.0f}) berada di antara "
+            f"batas dingin ({dingin:.0f}) dan batas hangat ({hangat:.0f}).")
 
 
 @ensure_csrf_cookie
@@ -168,6 +200,9 @@ def hasil(request):
         "undertone": ringkas["undertone"].capitalize(),
         "kecerahan": ringkas["kecerahan"],
         "kontras": ringkas["kontras"],
+        "keyakinan": round(ringkas.get("keyakinan", 0) * 100),
+        "batas_keyakinan": round(services.MIN_KEYAKINAN * 100),
+        "alasan": _alasan(ringkas),
         "form": KirimHasilForm(),
     })
 
@@ -197,6 +232,7 @@ def kirim_email(request):
 def analisis_baru(request):
     """Hapus hasil dari sesi lalu kembali ke halaman utama."""
     request.session.pop(SESSION_KEY, None)
+    request.session.pop(SESSION_PERSETUJUAN, None)
     return redirect("analisis:beranda")
 
 

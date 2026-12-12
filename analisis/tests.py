@@ -160,3 +160,62 @@ class DashboardAdminTests(TestCase):
         self.assertRedirects(logout_response, reverse("analisis:admin_login"))
         dashboard_response = self.client.get(reverse("analisis:dashboard"))
         self.assertEqual(dashboard_response.status_code, 302)
+
+
+# --- Tes etika AI: persetujuan, keyakinan rendah, foto tidak disimpan --------------
+import os
+import tempfile
+from unittest import mock
+
+from django.core.files.uploadedfile import SimpleUploadedFile
+from django.test import TestCase, override_settings
+from django.urls import reverse
+
+
+class EtikaAITests(TestCase):
+    def _foto(self):
+        return SimpleUploadedFile("foto.jpg", b"bukan-foto-asli", content_type="image/jpeg")
+
+    def _setuju(self):
+        self.client.post(reverse("analisis:setuju"), {"setuju": "1"})
+
+    def _hasil(self, keyakinan):
+        return {"musim": "warm-autumn", "undertone": "hangat", "kecerahan": "Sedang",
+                "kontras": "Rendah", "keyakinan": keyakinan, "metrik": {"hue": 62.0}}
+
+    def test_tanpa_persetujuan_ditolak(self):
+        r = self.client.post(reverse("analisis:api_analisis"), {"foto": self._foto()})
+        self.assertEqual(r.status_code, 403)
+        self.assertEqual(r.json()["kode"], "persetujuan")
+        self.assertNotIn("hasil_analisis", self.client.session)
+
+    def test_keyakinan_rendah_tidak_menampilkan_hasil(self):
+        self._setuju()
+        with mock.patch("analisis.services.analisis_foto", return_value=self._hasil(0.45)):
+            r = self.client.post(reverse("analisis:api_analisis"), {"foto": self._foto()})
+        self.assertEqual(r.status_code, 422)
+        self.assertEqual(r.json()["kode"], "keyakinan_rendah")
+        self.assertNotIn("hasil_analisis", self.client.session)
+
+    def test_keyakinan_cukup_menampilkan_hasil_dan_panel_literasi(self):
+        self._setuju()
+        with mock.patch("analisis.services.analisis_foto", return_value=self._hasil(0.9)):
+            r = self.client.post(reverse("analisis:api_analisis"), {"foto": self._foto()})
+        self.assertEqual(r.status_code, 200)
+        self.assertIn("hasil_analisis", self.client.session)
+        halaman = self.client.get(reverse("analisis:hasil"))
+        self.assertContains(halaman, "Bagaimana AI ini bekerja dan batasannya")
+        self.assertContains(halaman, "90%")
+
+    def test_halaman_error_baru_tersedia(self):
+        for kode, judul in (("persetujuan", "Persetujuan diperlukan"),
+                            ("keyakinan_rendah", "Hasil belum cukup meyakinkan")):
+            r = self.client.get(reverse("analisis:error"), {"kode": kode})
+            self.assertContains(r, judul)
+
+    def test_foto_tidak_disimpan_di_media(self):
+        with tempfile.TemporaryDirectory() as tmp, override_settings(MEDIA_ROOT=tmp):
+            self._setuju()
+            with mock.patch("analisis.services.analisis_foto", return_value=self._hasil(0.9)):
+                self.client.post(reverse("analisis:api_analisis"), {"foto": self._foto()})
+            self.assertEqual(os.listdir(tmp), [])

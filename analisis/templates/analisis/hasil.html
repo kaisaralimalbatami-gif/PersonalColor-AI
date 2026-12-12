@@ -25,6 +25,7 @@
         <div><dt>Kecerahan</dt><dd>{{ kecerahan }}</dd></div>
         <div><dt>Undertone</dt><dd class="is-accent">{{ undertone }}</dd></div>
         <div><dt>Kontras</dt><dd>{{ kontras }}</dd></div>
+        <div><dt>Keyakinan</dt><dd>{{ keyakinan }}%</dd></div>
       </dl>
     </div>
   </section>
@@ -63,6 +64,14 @@
       <p class="fashion__note"><span aria-hidden="true">★</span> {{ musim.ringkasan }}</p>
     </section>
   </div>
+
+  <section class="card" aria-labelledby="h-literasi">
+    <h2 id="h-literasi">Bagaimana AI ini bekerja dan batasannya</h2>
+    {% if alasan %}<p class="card__sub">{{ alasan }}</p>{% endif %}
+    <p class="card__sub">Tingkat keyakinan analisis ini {{ keyakinan }}% (batas minimal untuk menampilkan hasil: {{ batas_keyakinan }}%).
+       Aplikasi membaca warna kulit dari foto Anda dengan OpenCV dan MediaPipe. Hasilnya adalah estimasi, bukan diagnosis,
+       dan dapat dipengaruhi pencahayaan, kamera, serta makeup. Foto Anda tidak disimpan.</p>
+  </section>
 
   <section class="card card--form no-print" aria-labelledby="h-form">
     <h2 id="h-form">Simpan &amp; Kirim Hasil Analisis</h2>

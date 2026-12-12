@@ -5,6 +5,7 @@ app_name = "analisis"
 
 urlpatterns = [
     path("", views.beranda, name="beranda"),
+    path("setuju/", views.setuju, name="setuju"),
     path("dashboard/login/", views.admin_login, name="admin_login"),
     path("dashboard/", views.dashboard, name="dashboard"),
     path("dashboard/pengguna/", views.admin_users, name="admin_users"),

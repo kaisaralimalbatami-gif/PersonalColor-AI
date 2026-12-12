@@ -124,4 +124,17 @@ KESALAHAN = {
         "Analisis tidak dapat diselesaikan saat ini.",
         ["Coba lagi beberapa saat lagi."],
     ),
+    "persetujuan": (
+        "Persetujuan diperlukan",
+        "Foto hanya dapat dianalisis setelah Anda menyetujui penggunaannya.",
+        ["Kembali ke halaman utama dan centang kotak persetujuan.",
+         "Foto Anda tidak disimpan dan dihapus setelah analisis selesai."],
+    ),
+    "keyakinan_rendah": (
+        "Hasil belum cukup meyakinkan",
+        "Kami tidak menampilkan hasil karena tingkat keyakinan analisis terlalu rendah.",
+        ["Gunakan cahaya alami yang merata di wajah.",
+         "Hindari filter, makeup tebal, dan bayangan di wajah.",
+         "Hadapkan wajah lurus ke kamera, lalu coba lagi."],
+    ),
 }
