@@ -42,6 +42,11 @@
       <span class="system-status"><i aria-hidden="true"></i> Sistem beroperasi normal</span>
     </header>
     <div class="dashboard-content">
+      {% if messages %}
+        <div class="admin-messages" aria-live="polite">
+          {% for message in messages %}<p class="admin-message admin-message--{{ message.tags }}">{{ message }}</p>{% endfor %}
+        </div>
+      {% endif %}
       {% block content %}{% endblock %}
     </div>
   </main>

@@ -8,6 +8,7 @@ urlpatterns = [
     path("setuju/", views.setuju, name="setuju"),
     path("dashboard/login/", views.admin_login, name="admin_login"),
     path("dashboard/", views.dashboard, name="dashboard"),
+    path("dashboard/pengguna/<int:record_id>/hapus/", views.admin_user_delete, name="admin_user_delete"),
     path("dashboard/pengguna/", views.admin_users, name="admin_users"),
     path("dashboard/referensi/", views.admin_references, name="admin_references"),
     path("dashboard/statistik/", views.admin_statistics, name="admin_statistics"),

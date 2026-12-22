@@ -14,10 +14,10 @@ document.addEventListener("DOMContentLoaded", function () {
         row.hidden = !matches;
         if (matches) visible += 1;
       });
-      count.textContent = visible + " dari " + list.querySelectorAll("[data-user-row]").length + " pengguna";
+      count.textContent = visible + " dari " + list.querySelectorAll("[data-user-row]").length + " rekaman";
       empty.hidden = visible !== 0;
       if (!query && list.querySelectorAll("[data-user-row]").length === initialTotal) {
-        count.textContent = initialTotal + " dari " + initialTotal + " pengguna";
+        count.textContent = initialTotal + " dari " + initialTotal + " rekaman";
       }
     }
 
@@ -25,9 +25,7 @@ document.addEventListener("DOMContentLoaded", function () {
     list.addEventListener("click", function (event) {
       const button = event.target.closest("[data-delete-user]");
       if (!button) return;
-      if (!window.confirm("Hapus pengguna ini dari daftar contoh?")) return;
-      button.closest("[data-user-row]").remove();
-      updateUsers();
+      if (!window.confirm("Hapus rekaman hasil analisis ini secara permanen?")) event.preventDefault();
     });
   }
 

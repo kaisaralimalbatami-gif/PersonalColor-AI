@@ -74,8 +74,8 @@
   </section>
 
   <section class="card card--form no-print" aria-labelledby="h-form">
-    <h2 id="h-form">Simpan &amp; Kirim Hasil Analisis</h2>
-    <p class="card__sub">Dapatkan ringkasan lengkap palet {{ musim.nama }} Anda langsung ke kotak masuk email atau unduh sebagai panduan belanja.</p>
+    <h2 id="h-form">Kirim Hasil Analisis ke Email</h2>
+    <p class="card__sub">Dapatkan ringkasan lengkap palet {{ musim.nama }} Anda melalui email. Saat dikirim, nama, email, dan ringkasan hasil analisis disimpan agar dapat dikelola admin. Foto wajah tidak disimpan.</p>
     <form id="form-email" novalidate>
       {% csrf_token %}
       <div class="form-row">
@@ -105,7 +105,7 @@
 
   <aside class="privacy-banner no-print">
     <span class="privacy-banner__icon" aria-hidden="true">♧</span>
-    <div><strong>Privasi Anda terjaga</strong><p>Foto telah dihapus dari sesi pemrosesan.</p></div>
+    <div><strong>Foto Anda tidak disimpan</strong><p>Foto hanya diproses sementara. Data hasil hanya tersimpan jika Anda mengirimkannya melalui email.</p></div>
     <a class="button button--ghost-green" href="{% url 'analisis:baru' %}"><span aria-hidden="true">↻</span> Coba foto lain</a>
   </aside>
 

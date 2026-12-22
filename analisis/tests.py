@@ -1,10 +1,14 @@
+from datetime import timedelta
+
 import cv2
 import numpy as np
 from django.contrib.auth import get_user_model
 from django.test import SimpleTestCase, TestCase
 from django.urls import reverse
+from django.utils import timezone
 
 from . import data, services
+from .models import AnalysisRecord, DailyAnalysisStat
 
 
 def foto_sintetis(bgr_kulit, ukuran=400, format=".jpg"):
@@ -84,7 +88,9 @@ class HalamanTests(TestCase):
         self.assertContains(self.client.get(reverse("analisis:error") + "?kode=<script>"), "Terjadi kesalahan")
 
     def test_api_tanpa_foto(self):
+        self.client.post(reverse("analisis:setuju"), {"setuju": "1"})
         self.assertEqual(self.client.post(reverse("analisis:api_analisis")).status_code, 400)
+        self.assertFalse(DailyAnalysisStat.objects.exists())
 
     def test_kirim_email_valid_dan_tidak_valid(self):
         s = self.client.session
@@ -92,7 +98,38 @@ class HalamanTests(TestCase):
         s.save()
         url = reverse("analisis:kirim_email")
         self.assertEqual(self.client.post(url, {"nama": "", "email": "salah"}).status_code, 400)
-        self.assertEqual(self.client.post(url, {"nama": "Divani", "email": "d@example.com"}).status_code, 200)
+        with mock.patch("analisis.views.send_mail", return_value=1):
+            response = self.client.post(url, {"nama": "Divani", "email": "d@example.com"})
+        self.assertEqual(response.status_code, 200)
+        record = AnalysisRecord.objects.get()
+        self.assertEqual(record.name, "Divani")
+        self.assertEqual(record.email, "d@example.com")
+        self.assertEqual(record.season, "warm-autumn")
+        self.assertEqual(record.undertone, "hangat")
+        self.assertEqual(record.brightness, "Sedang")
+        self.assertEqual(record.contrast, "Sedang")
+
+    def test_email_gagal_tidak_menyimpan_rekaman_pengguna(self):
+        s = self.client.session
+        s["hasil_analisis"] = {"musim": "warm-autumn", "undertone": "hangat", "kecerahan": "Sedang", "kontras": "Sedang"}
+        s.save()
+
+        with mock.patch("analisis.views.send_mail", side_effect=OSError("SMTP unavailable")):
+            response = self.client.post(reverse("analisis:kirim_email"), {
+                "nama": "Divani",
+                "email": "d@example.com",
+            })
+
+        self.assertEqual(response.status_code, 502)
+        self.assertFalse(AnalysisRecord.objects.exists())
+
+        with mock.patch("analisis.views.send_mail", return_value=0):
+            response = self.client.post(reverse("analisis:kirim_email"), {
+                "nama": "Divani",
+                "email": "d@example.com",
+            })
+        self.assertEqual(response.status_code, 502)
+        self.assertFalse(AnalysisRecord.objects.exists())
 
 
 class DashboardAdminTests(TestCase):
@@ -118,13 +155,105 @@ class DashboardAdminTests(TestCase):
         self.assertRedirects(login_response, reverse("analisis:dashboard"))
         dashboard_response = self.client.get(reverse("analisis:dashboard"))
         self.assertContains(dashboard_response, "Dashboard")
-        self.assertContains(dashboard_response, "Data contoh")
+        self.assertContains(dashboard_response, "Belum ada data analisis")
         self.assertContains(dashboard_response, "Admin-Ui")
         self.assertNotContains(dashboard_response, "Tambah referensi")
+        self.assertNotContains(dashboard_response, "Data contoh")
+
+    def test_dashboard_menggunakan_agregat_analisis_database(self):
+        today = timezone.localdate()
+        DailyAnalysisStat.objects.create(
+            date=today,
+            attempts=4,
+            successes=3,
+            warm_autumn=2,
+            cool_summer=1,
+        )
+        DailyAnalysisStat.objects.create(
+            date=today - timedelta(days=1),
+            attempts=2,
+            successes=1,
+            cool_winter=1,
+        )
+        AnalysisRecord.objects.create(
+            name="Divani",
+            email="d@example.com",
+            season="warm-autumn",
+            undertone="hangat",
+            brightness="Sedang",
+            contrast="Sedang",
+        )
+        AnalysisRecord.objects.create(
+            name="Divani",
+            email="d@example.com",
+            season="warm-spring",
+            undertone="hangat",
+            brightness="Terang",
+            contrast="Sedang",
+        )
+
+        self.client.force_login(self.admin)
+        response = self.client.get(reverse("analisis:dashboard"))
+
+        self.assertEqual(response.context["analysis_today"], 4)
+        self.assertEqual(response.context["saved_email_count"], 1)
+        self.assertEqual(response.context["palette_color_count"], 24)
+        self.assertEqual(response.context["total_attempts"], 6)
+        self.assertEqual(response.context["total_successes"], 4)
+        self.assertEqual(response.context["success_rate"], "66,7%")
+        self.assertEqual(response.context["analysis_change"], "+100,0% dari kemarin")
+        self.assertEqual(
+            next(point for point in response.context["chart_points"] if point["date"] == today)["count"],
+            4,
+        )
+        distribution = {item["key"]: item for item in response.context["distribution"]}
+        self.assertEqual(distribution["warm-autumn"]["percentage"], 50)
+        self.assertEqual(distribution["cool-summer"]["percentage"], 25)
+        self.assertEqual(distribution["cool-winter"]["percentage"], 25)
+        self.assertContains(response, "Analisis harian")
+        self.assertNotContains(response, "Pengguna guest terdeteksi")
+
+    def test_login_kosong_menampilkan_peringatan_per_field(self):
+        response = self.client.post(reverse("analisis:admin_login"), {})
+
+        self.assertTrue(response.context["form"].is_bound)
+        self.assertIn("username", response.context["form"].errors)
+        self.assertIn("password", response.context["form"].errors)
+        self.assertContains(response, 'aria-invalid="true"')
+
+    def test_kredensial_salah_menampilkan_peringatan_umum(self):
+        response = self.client.post(reverse("analisis:admin_login"), {
+            "username": "admin-ui",
+            "password": "kata-sandi-salah",
+        })
+
+        self.assertIn("__all__", response.context["form"].errors)
+        self.assertFalse(response.wsgi_request.user.is_authenticated)
+        self.assertContains(response, 'role="alert"')
+
+    def test_login_mengikuti_next_internal_dan_mengabaikan_next_eksternal(self):
+        login_url = reverse("analisis:admin_login")
+        credentials = {"username": "admin-ui", "password": "Secure-test-pass-123"}
+        users_url = reverse("analisis:admin_users")
+
+        response = self.client.post(login_url, {**credentials, "next": users_url})
+        self.assertRedirects(response, users_url)
+        self.client.logout()
+
+        response = self.client.post(login_url, {**credentials, "next": "https://example.com/"})
+        self.assertRedirects(response, reverse("analisis:dashboard"))
 
     def test_tiga_halaman_admin_memerlukan_staff_dan_dapat_dibuka(self):
+        AnalysisRecord.objects.create(
+            name="Alya Putri",
+            email="alya@example.com",
+            season="warm-autumn",
+            undertone="hangat",
+            brightness="Sedang",
+            contrast="Sedang",
+        )
         routes = (
-            ("admin_users", ("Data pengguna", "Alya Putri")),
+            ("admin_users", ("Data pengguna", "Alya Putri", "alya@example.com", "Warm Autumn")),
             ("admin_references", ("Referensi warna", "Terracotta")),
             ("admin_statistics", ("Statistik penggunaan", "Tren analisis bulanan")),
         )
@@ -141,6 +270,26 @@ class DashboardAdminTests(TestCase):
                 self.assertContains(response, content)
             self.client.logout()
 
+    def test_admin_dapat_menghapus_rekaman_pengguna(self):
+        record = AnalysisRecord.objects.create(
+            name="Alya Putri",
+            email="alya@example.com",
+            season="warm-autumn",
+            undertone="hangat",
+            brightness="Sedang",
+            contrast="Sedang",
+        )
+        self.client.force_login(self.admin)
+        delete_url = reverse("analisis:admin_user_delete", args=[record.pk])
+
+        self.assertEqual(self.client.get(delete_url).status_code, 405)
+        response = self.client.post(delete_url, follow=True)
+
+        self.assertRedirects(response, reverse("analisis:admin_users"))
+        self.assertFalse(AnalysisRecord.objects.filter(pk=record.pk).exists())
+        self.assertContains(response, "Rekaman hasil analisis berhasil dihapus")
+        self.assertContains(response, "Belum ada hasil tersimpan")
+
     def test_pengguna_non_staff_tidak_dapat_login_admin(self):
         pengguna = get_user_model().objects.create_user(username="pengguna", password="User-pass-123")
         response = self.client.post(reverse("analisis:admin_login"), {
@@ -153,6 +302,19 @@ class DashboardAdminTests(TestCase):
         self.client.force_login(pengguna)
         for route in ("dashboard", "admin_users", "admin_references", "admin_statistics"):
             self.assertEqual(self.client.get(reverse(f"analisis:{route}")).status_code, 403, route)
+        record = AnalysisRecord.objects.create(
+            name="Alya Putri",
+            email="alya@example.com",
+            season="warm-autumn",
+            undertone="hangat",
+            brightness="Sedang",
+            contrast="Sedang",
+        )
+        self.assertEqual(
+            self.client.post(reverse("analisis:admin_user_delete", args=[record.pk])).status_code,
+            403,
+        )
+        self.assertTrue(AnalysisRecord.objects.filter(pk=record.pk).exists())
 
     def test_logout_memerlukan_post_dan_mengakhiri_sesi_admin(self):
         self.client.force_login(self.admin)
@@ -188,6 +350,7 @@ class EtikaAITests(TestCase):
         self.assertEqual(r.status_code, 403)
         self.assertEqual(r.json()["kode"], "persetujuan")
         self.assertNotIn("hasil_analisis", self.client.session)
+        self.assertFalse(DailyAnalysisStat.objects.exists())
 
     def test_keyakinan_rendah_tidak_menampilkan_hasil(self):
         self._setuju()
@@ -196,6 +359,9 @@ class EtikaAITests(TestCase):
         self.assertEqual(r.status_code, 422)
         self.assertEqual(r.json()["kode"], "keyakinan_rendah")
         self.assertNotIn("hasil_analisis", self.client.session)
+        stat = DailyAnalysisStat.objects.get(date=timezone.localdate())
+        self.assertEqual(stat.attempts, 1)
+        self.assertEqual(stat.successes, 0)
 
     def test_keyakinan_cukup_menampilkan_hasil_dan_panel_literasi(self):
         self._setuju()
@@ -203,6 +369,10 @@ class EtikaAITests(TestCase):
             r = self.client.post(reverse("analisis:api_analisis"), {"foto": self._foto()})
         self.assertEqual(r.status_code, 200)
         self.assertIn("hasil_analisis", self.client.session)
+        stat = DailyAnalysisStat.objects.get(date=timezone.localdate())
+        self.assertEqual(stat.attempts, 1)
+        self.assertEqual(stat.successes, 1)
+        self.assertEqual(stat.warm_autumn, 1)
         halaman = self.client.get(reverse("analisis:hasil"))
         self.assertContains(halaman, "Bagaimana AI ini bekerja dan batasannya")
         self.assertContains(halaman, "90%")

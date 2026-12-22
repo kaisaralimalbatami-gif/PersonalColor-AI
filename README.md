@@ -8,7 +8,7 @@ Aplikasi web Personal Color Analysis berbasis OpenCV dan MediaPipe.
 python -m venv .venv
 .venv\Scripts\activate          # Windows
 pip install -r requirements.txt
-python manage.py migrate        # tabel sesi (hasil analisis disimpan di sesi, foto tidak disimpan)
+python manage.py migrate        # tabel sesi dan agregat statistik dashboard
 python manage.py runserver
 ```
 
@@ -25,7 +25,11 @@ Buka http://127.0.0.1:8000/
 | Error | `/error/?kode=...` | `error.html` | `tidak_ada_wajah`, `banyak_wajah`, `format`, `ukuran`, `jaringan`, `server` |
 
 Kode analisis ada di `analisis/services.py` (tanpa Django, mudah diuji). Data palet ada di `analisis/data.py`.
-Foto hanya diproses di memori; yang disimpan di sesi hanya hasil (musim, undertone, kecerahan, kontras).
+Foto hanya diproses di memori dan tidak disimpan. Hasil individual berada di sesi selama proses pengguna.
+Jika pengguna mengirim hasil melalui email, nama, email, waktu pengiriman, dan ringkasan hasil (musim, undertone,
+kecerahan, kontras) disimpan agar admin dapat mengelola rekamannya; hanya admin yang dapat menghapus rekaman tersebut.
+Dashboard juga menyimpan agregat harian jumlah percobaan pemrosesan, jumlah analisis berhasil, dan hitungan per
+kategori musim. Permintaan tanpa persetujuan atau tanpa foto tidak dihitung. Tidak ada foto wajah yang disimpan.
 
 ## Detektor wajah
 

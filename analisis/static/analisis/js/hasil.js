@@ -27,7 +27,7 @@ document.addEventListener("DOMContentLoaded", function () {
       .then(function (r) { return r.json().then(function (j) { return { status: r.status, json: j }; }); })
       .then(function (res) {
         if (res.json.ok) {
-          AuraUI.toast("Email terkirim", "Cek kotak masuk Anda.");
+          AuraUI.toast("Hasil terkirim & tersimpan", "Email dikirim dan ringkasan hasil tersimpan untuk admin.");
         } else if (res.json.galat) {
           setGalat("err-nama", res.json.galat.nama, nama); setGalat("err-email", res.json.galat.email, email);
         } else {

@@ -319,6 +319,7 @@ button, input { font: inherit; }
 .metric-card__value { display: block; margin-top: clamp(7px, .97vw, 11px); font-size: clamp(16px, 2.05vw, 27px); font-weight: 700; letter-spacing: -.04em; line-height: 1; }
 .metric-card__change, .metric-card__caption { margin: clamp(4px, .62vw, 7px) 0 0; color: #968b8e; font-size: clamp(7px, .79vw, 9px); }
 .metric-card__change b { color: #32835b; font-weight: 600; }
+.metric-card__change--negative b { color: #a9363b; }
 
 .dashboard-panels { display: grid; grid-template-columns: minmax(0, 1.42fr) minmax(0, 1fr); gap: clamp(9px, 1.4vw, 16px); margin-top: clamp(13px, 1.5vw, 17px); }
 .panel { min-width: 0; padding: clamp(12px, 1.58vw, 18px) clamp(12px, 1.67vw, 19px); }
@@ -436,6 +437,9 @@ button, input { font: inherit; }
 .user-search input::placeholder { color: #a69b9f; }
 .user-search:focus-within { border-color: #b98da5; box-shadow: 0 0 0 3px rgb(104 61 92 / 8%); }
 .users-count { color: var(--muted); font-size: 9px; white-space: nowrap; }
+.admin-messages { margin-bottom: 14px; }
+.admin-message { margin: 0; padding: 10px 13px; border-radius: 8px; font-size: 12px; }
+.admin-message--success { background: #eaf6ef; color: #258151; }
 .users-table-wrap { overflow-x: auto; }
 .users-table { width: 100%; border-collapse: collapse; text-align: left; }
 .users-table th { height: 31px; padding: 0 12px; background: #fcfaf9; color: #958a8d; font-size: 8px; font-weight: 500; letter-spacing: .03em; text-transform: uppercase; white-space: nowrap; }
@@ -447,6 +451,10 @@ button, input { font: inherit; }
 .user-identity { display: grid; gap: 3px; }
 .user-identity strong { color: var(--ink); font-size: 9px; font-weight: 600; }
 .user-identity small { color: #9c9093; font-size: 8px; }
+.user-result { white-space: normal !important; }
+.user-result strong, .user-result small, .user-record-time { display: block; }
+.user-result strong { color: var(--ink); font-size: 9px; font-weight: 600; }
+.user-result small, .user-record-time { margin-top: 3px; color: #9c9093; font-size: 8px; }
 .user-status { display: inline-flex; align-items: center; gap: 5px; padding: 4px 8px; border-radius: 20px; background: #eaf6ef; color: #258151; font-size: 8px; }
 .user-status i { width: 5px; height: 5px; border-radius: 50%; background: #29a66a; }
 .user-status--inactive { background: #f2f0ef; color: #817a7d; }

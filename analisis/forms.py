@@ -8,7 +8,11 @@ class KirimHasilForm(forms.Form):
         widget=forms.TextInput(attrs={"placeholder": "Masukkan nama Anda", "autocomplete": "name"}),
     )
     email = forms.EmailField(
-        label="Alamat Email",
-        error_messages={"required": "Email wajib diisi.", "invalid": "Alamat email tidak valid."},
+        label="Alamat Email", max_length=254,
+        error_messages={
+            "required": "Email wajib diisi.",
+            "invalid": "Alamat email tidak valid.",
+            "max_length": "Alamat email maksimal 254 karakter.",
+        },
         widget=forms.EmailInput(attrs={"placeholder": "nama@email.com", "autocomplete": "email"}),
     )
