@@ -25,8 +25,8 @@
           <div class="consent" id="consent-box">
             <p class="consent__title">Sebelum mulai, mohon baca ini</p>
             <ul class="consent__list">
-              <li>Foto wajah hanya dipakai untuk menganalisis undertone kulit.</li>
-              <li>Foto tidak disimpan dan tidak dibagikan, serta dihapus setelah analisis selesai.</li>
+              <li>Foto dikirim sementara untuk menganalisis undertone kulit, lalu pratinjaunya ditampilkan di halaman hasil.</li>
+              <li>Foto tidak disimpan ke database atau data pengguna. Pratinjau hanya sementara di tab browser, lalu dibersihkan saat memulai analisis baru atau menutup tab.</li>
               <li>Hasil adalah estimasi dan dipengaruhi pencahayaan, kamera, dan makeup. Ini bukan penilaian tentang diri Anda.</li>
             </ul>
             <label class="consent__check">
@@ -45,11 +45,11 @@
             <input class="visually-hidden" id="photo-input" type="file" accept="image/jpeg,image/png">
           </div>
           <p class="hero__privacy" id="upload-status" aria-live="polite">
-            <span aria-hidden="true">♧</span> Foto hanya diproses sementara dan tidak disimpan.
+            <span aria-hidden="true">♧</span> Foto diproses sementara; tidak disimpan ke database atau data pengguna.
           </p>
         </div>
 
-        <div class="hero-art" role="img" aria-label="Ilustrasi wajah dengan palet warna Warm Autumn">
+        <div class="hero-art" role="img" aria-label="Ilustrasi wajah{% if featured_palette %} dengan palet warna {{ featured_palette.name }}{% endif %}">
           <svg class="portrait" viewBox="0 0 420 420" xmlns="http://www.w3.org/2000/svg" aria-hidden="true">
             <defs>
               <linearGradient id="portrait-bg" x1="0" y1="0" x2="1" y2="1">
@@ -71,14 +71,16 @@
             <rect x="49" y="350" width="126" height="31" rx="8" fill="#553b3b" fill-opacity=".72"/>
             <text x="61" y="370" fill="#fff" font-family="Arial, sans-serif" font-size="10">Menetapkan rona wajah</text>
           </svg>
+          {% if featured_palette %}
           <div class="palette-float">
-            <span>Warm Autumn</span>
-            <div class="palette-float__swatches" aria-label="Palet warna Warm Autumn">
-              <i style="--swatch:#b75f43"></i><i style="--swatch:#d39c3b"></i>
-              <i style="--swatch:#7b8050"></i><i style="--swatch:#3f7770"></i>
-              <i style="--swatch:#49322d"></i>
+            <span>{{ featured_palette.name }}</span>
+            <div class="palette-float__swatches" aria-label="Palet warna {{ featured_palette.name }}">
+              {% for color in featured_palette.colors|slice:":5" %}
+              <i style="--swatch:{{ color.hex_code }}" title="{{ color.name }} {{ color.hex_code }}"></i>
+              {% endfor %}
             </div>
           </div>
+          {% endif %}
         </div>
       </div>
     </section>
@@ -126,61 +128,30 @@
         </div>
 
         <div class="palette-grid">
-          <article class="palette-card palette-card--spring">
+          {% for palette in palettes %}
+          <article class="palette-card palette-card--{{ palette.css_class }}">
             <div class="palette-card__top">
-              <span class="palette-card__number">01</span>
-              <div class="color-dots" aria-label="Warna palet Spring">
-                <i style="--dot:#f2a492"></i><i style="--dot:#ef7568"></i><i style="--dot:#f5d477"></i><i style="--dot:#8ca76c"></i><i style="--dot:#6bb7b2"></i>
+              <span class="palette-card__number">{{ forloop.counter|stringformat:"02d" }}</span>
+              <div class="color-dots" aria-label="Warna palet {{ palette.short_name }}">
+                {% for color in palette.colors %}
+                <i style="--dot:{{ color.hex_code }}" title="{{ color.name }} {{ color.hex_code }}"></i>
+                {% endfor %}
               </div>
             </div>
-            <p class="palette-card__eyebrow">Spring palette</p>
-            <h3>Warm Spring</h3>
-            <p class="palette-card__description">Warna hangat, ringan, dan jernih untuk kesan segar.</p>
-            <div class="tags"><span>Hangat</span><span>Cerah</span><span>Ringan</span></div>
-            <div class="palette-card__colors"><span>Warna andalan</span><strong>Peach Bloom · Warm Coral · Butter Cream</strong></div>
-          </article>
-
-          <article class="palette-card palette-card--summer">
-            <div class="palette-card__top">
-              <span class="palette-card__number">02</span>
-              <div class="color-dots" aria-label="Warna palet Summer">
-                <i style="--dot:#c98c9d"></i><i style="--dot:#8fb4c5"></i><i style="--dot:#536d84"></i><i style="--dot:#aaa0bd"></i><i style="--dot:#a99d95"></i>
-              </div>
+            <p class="palette-card__eyebrow">{{ palette.short_name }} palette</p>
+            <h3>{{ palette.name }}</h3>
+            <p class="palette-card__description">{{ palette.description }}</p>
+            <div class="tags"><span>{{ palette.undertone }}</span></div>
+            <div class="palette-card__colors">
+              <span>Warna rekomendasi</span>
+              <strong>
+                {% for color in palette.colors %}{{ color.name }}{% if not forloop.last %} · {% endif %}{% empty %}Belum ada warna rekomendasi{% endfor %}
+              </strong>
             </div>
-            <p class="palette-card__eyebrow">Summer palette</p>
-            <h3>Cool Summer</h3>
-            <p class="palette-card__description">Warna sejuk, lembut, dan sedikit muted untuk harmoni.</p>
-            <div class="tags"><span>Sejuk</span><span>Lembut</span><span>Muted</span></div>
-            <div class="palette-card__colors"><span>Warna andalan</span><strong>Dusty Rose · Powder Blue · Soft Navy</strong></div>
           </article>
-
-          <article class="palette-card palette-card--autumn">
-            <div class="palette-card__top">
-              <span class="palette-card__number">03</span>
-              <div class="color-dots" aria-label="Warna palet Autumn">
-                <i style="--dot:#b95c42"></i><i style="--dot:#d08435"></i><i style="--dot:#d1a936"></i><i style="--dot:#747b48"></i><i style="--dot:#49332e"></i>
-              </div>
-            </div>
-            <p class="palette-card__eyebrow">Autumn palette</p>
-            <h3>Warm Autumn</h3>
-            <p class="palette-card__description">Warna hangat, kaya, dan earthy dengan kesan alami.</p>
-            <div class="tags"><span>Hangat</span><span>Kaya</span><span>Earthy</span></div>
-            <div class="palette-card__colors"><span>Warna andalan</span><strong>Terracotta · Rust · Mustard</strong></div>
-          </article>
-
-          <article class="palette-card palette-card--winter">
-            <div class="palette-card__top">
-              <span class="palette-card__number">04</span>
-              <div class="color-dots" aria-label="Warna palet Winter">
-                <i style="--dot:#c31f43"></i><i style="--dot:#202b4a"></i><i style="--dot:#f4f0e9"></i><i style="--dot:#543354"></i><i style="--dot:#333538"></i>
-              </div>
-            </div>
-            <p class="palette-card__eyebrow">Winter palette</p>
-            <h3>Cool Winter</h3>
-            <p class="palette-card__description">Warna sejuk, tegas, dan kontras tinggi untuk kesan kuat.</p>
-            <div class="tags"><span>Sejuk</span><span>Kontras</span><span>Tegas</span></div>
-            <div class="palette-card__colors"><span>Warna andalan</span><strong>True Red · Deep Navy · Pure White</strong></div>
-          </article>
+          {% empty %}
+          <p class="palette-card__description">Referensi palet belum tersedia. Pastikan migrasi referensi warna sudah dijalankan.</p>
+          {% endfor %}
         </div>
 
         <div class="palette-cta">

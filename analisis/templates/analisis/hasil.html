@@ -3,19 +3,20 @@
 
 {% block title %}Hasil {{ musim.nama }} — AuraVibe{% endblock %}
 {% block body_class %}page-result{% endblock %}
-{% block head %}<link rel="stylesheet" href="{% static 'analisis/css/hasil.css' %}">{% endblock %}
+{% block head %}<link rel="stylesheet" href="{% static 'analisis/css/hasil.css' %}?v=3">{% endblock %}
 
 {% block content %}
 <main id="konten" class="result container" data-email-url="{% url 'analisis:kirim_email' %}">
   <div class="result__bar">
-    <a class="back-link" href="{% url 'analisis:baru' %}"><span aria-hidden="true">←</span> Analisis baru</a>
+    <a class="back-link" href="{% url 'analisis:baru' %}" data-clear-photo><span aria-hidden="true">←</span> Analisis baru</a>
     <span class="badge-ok"><i aria-hidden="true"></i> Analisis selesai</span>
   </div>
 
   <section class="hero-card hero-card--{{ musim.kelas }}" aria-labelledby="judul-hasil">
-    <div class="hero-card__photo" role="img" aria-label="Foto tidak ditampilkan karena tidak disimpan">
-      <svg viewBox="0 0 160 160" aria-hidden="true"><circle cx="80" cy="58" r="30" fill="#c9bbb1"/><path d="M28 150c0-38 22-58 52-58s52 20 52 58H28Z" fill="#bcaea3"/></svg>
-      <span>Foto wajah</span>
+    <div class="hero-card__photo">
+      <svg id="foto-placeholder" viewBox="0 0 160 160" aria-hidden="true"><circle cx="80" cy="58" r="30" fill="#c9bbb1"/><path d="M28 150c0-38 22-58 52-58s52 20 52 58H28Z" fill="#bcaea3"/></svg>
+      <img id="foto-hasil" alt="Pratinjau foto wajah yang dianalisis" hidden>
+      <span id="foto-caption">Foto sementara</span>
     </div>
     <div class="hero-card__body">
       <p class="eyebrow">Hasil personal color Anda</p>
@@ -70,12 +71,12 @@
     {% if alasan %}<p class="card__sub">{{ alasan }}</p>{% endif %}
     <p class="card__sub">Tingkat keyakinan analisis ini {{ keyakinan }}% (batas minimal untuk menampilkan hasil: {{ batas_keyakinan }}%).
        Aplikasi membaca warna kulit dari foto Anda dengan OpenCV dan MediaPipe. Hasilnya adalah estimasi, bukan diagnosis,
-       dan dapat dipengaruhi pencahayaan, kamera, serta makeup. Foto Anda tidak disimpan.</p>
+       dan dapat dipengaruhi pencahayaan, kamera, serta makeup. Foto tidak disimpan ke database atau catatan pengguna.</p>
   </section>
 
   <section class="card card--form no-print" aria-labelledby="h-form">
     <h2 id="h-form">Kirim Hasil Analisis ke Email</h2>
-    <p class="card__sub">Dapatkan ringkasan lengkap palet {{ musim.nama }} Anda melalui email. Saat dikirim, nama, email, dan ringkasan hasil analisis disimpan agar dapat dikelola admin. Foto wajah tidak disimpan.</p>
+    <p class="card__sub">Dapatkan ringkasan lengkap palet {{ musim.nama }} Anda melalui email. Saat dikirim, nama, email, dan ringkasan hasil analisis disimpan agar dapat dikelola admin. Foto tidak ikut disimpan.</p>
     <form id="form-email" novalidate>
       {% csrf_token %}
       <div class="form-row">
@@ -105,8 +106,8 @@
 
   <aside class="privacy-banner no-print">
     <span class="privacy-banner__icon" aria-hidden="true">♧</span>
-    <div><strong>Foto Anda tidak disimpan</strong><p>Foto hanya diproses sementara. Data hasil hanya tersimpan jika Anda mengirimkannya melalui email.</p></div>
-    <a class="button button--ghost-green" href="{% url 'analisis:baru' %}"><span aria-hidden="true">↻</span> Coba foto lain</a>
+    <div><strong>Foto hanya tampil sementara</strong><p>Pratinjau hanya tersimpan sementara di tab browser, tidak masuk database atau data pengguna, dan dibersihkan saat memulai analisis baru atau menutup tab. Data hasil hanya tersimpan jika Anda mengirimkannya melalui email.</p></div>
+    <a class="button button--ghost-green" href="{% url 'analisis:baru' %}" data-clear-photo><span aria-hidden="true">↻</span> Coba foto lain</a>
   </aside>
 
   {{ musim|json_script:"data-musim" }}
@@ -116,5 +117,6 @@
 {% block footer %}{% endblock %}
 
 {% block scripts %}
-  <script src="{% static 'analisis/js/hasil.js' %}"></script>
+  <script src="{% static 'analisis/js/photo.js' %}"></script>
+  <script src="{% static 'analisis/js/hasil.js' %}?v=2"></script>
 {% endblock %}

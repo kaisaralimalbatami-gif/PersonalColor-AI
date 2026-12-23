@@ -1,6 +1,7 @@
 document.addEventListener("DOMContentLoaded", function () {
   var status = document.getElementById("upload-status");
   var input = document.getElementById("photo-input");
+  AuraPhoto.hapus();
   if (!input) return;
   var pesanAwal = status.textContent;
 

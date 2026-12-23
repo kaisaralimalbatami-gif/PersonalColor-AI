@@ -68,54 +68,12 @@ document.addEventListener("DOMContentLoaded", function () {
           section.querySelectorAll("[data-reference-view]").forEach(function (view) {
             view.hidden = view.dataset.referenceView !== selectedView;
           });
+          const url = new URL(window.location.href);
+          url.searchParams.set("tab", selectedView);
+          window.history.replaceState(null, "", url);
         });
       });
     });
   }
 
-  const rangeButtons = document.querySelectorAll("[data-stat-range]");
-  if (rangeButtons.length) {
-    const chart = document.querySelector("[data-stat-chart]");
-    const columns = Array.from(chart.querySelectorAll(".bar-column"));
-    const yLabels = Array.from(document.querySelectorAll(".bar-chart__y span"));
-    const subtitle = document.querySelector("[data-chart-subtitle]");
-    const average = document.querySelector("[data-average]");
-    const averageUnit = document.querySelector("[data-average-unit]");
-    const title = document.getElementById("trend-title");
-    const labels = {
-      monthly: ["Okt", "Nov", "Des", "Jan", "Feb", "Mar"],
-      daily: ["Sen", "Sel", "Rab", "Kam", "Jum", "Sab"],
-    };
-    const scaleLabels = {
-      monthly: ["1000", "750", "500", "250", "0"],
-      daily: ["200", "150", "100", "50", "0"],
-    };
-
-    function setRange(range) {
-      const maximum = range === "monthly" ? 1000 : 200;
-      rangeButtons.forEach(function (button) {
-        button.setAttribute("aria-pressed", String(button.dataset.statRange === range));
-      });
-      columns.forEach(function (column, index) {
-        const value = Number(column.dataset[range === "monthly" ? "month" : "day"]);
-        column.querySelector("span").textContent = value;
-        column.querySelector("i").style.setProperty("--bar-height", (value / maximum * 100) + "%");
-        column.querySelector("small").textContent = labels[range][index];
-      });
-      yLabels.forEach(function (label, index) {
-        label.textContent = scaleLabels[range][index];
-      });
-      chart.setAttribute("aria-label", range === "monthly" ? "Grafik contoh analisis bulanan" : "Grafik contoh analisis harian");
-      title.textContent = range === "monthly" ? "Tren analisis bulanan" : "Tren analisis harian";
-      subtitle.textContent = range === "monthly" ? "Jumlah foto yang berhasil diproses" : "Jumlah foto yang berhasil diproses setiap hari";
-      average.textContent = range === "monthly" ? "692" : "143";
-      averageUnit.textContent = range === "monthly" ? "/bulan" : "/hari";
-    }
-
-    rangeButtons.forEach(function (button) {
-      button.addEventListener("click", function () {
-        setRange(button.dataset.statRange);
-      });
-    });
-  }
 });

@@ -38,7 +38,6 @@ document.addEventListener("DOMContentLoaded", function () {
         if (!hasil.ok) { keError(hasil.kode || "server"); return; }
         selesaikan();
         status.textContent = "Analisis selesai.";
-        AuraPhoto.hapus();                        // foto dihapus dari penyimpanan browser
         window.location.replace(d.hasilUrl);
       }, sisa);
     })

@@ -35,7 +35,7 @@
           <td class="user-result"><strong>{{ record.get_season_display }}</strong><small>Undertone {{ record.undertone|capfirst }} · Kecerahan {{ record.brightness }} · Kontras {{ record.contrast }}</small></td>
           <td>{{ record.created_at|date:"j M Y" }}<small class="user-record-time">{{ record.created_at|date:"H:i" }}</small></td>
           <td class="user-actions">
-            <form method="post" action="{% url 'analisis:admin_user_delete' record.id %}" data-delete-user>
+            <form method="post" action="{% url 'analisis:admin_user_delete' record.id %}" data-confirm-delete="Hapus rekaman hasil analisis ini secara permanen?">
               {% csrf_token %}
               <button type="submit" class="user-delete" aria-label="Hapus rekaman {{ record.name }}" title="Hapus rekaman"><span aria-hidden="true">♧</span></button>
             </form>

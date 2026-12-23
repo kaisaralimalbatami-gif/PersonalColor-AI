@@ -1,4 +1,4 @@
-from datetime import timedelta
+from datetime import date, timedelta
 
 import cv2
 import numpy as np
@@ -101,6 +101,17 @@ class HalamanTests(TestCase):
         resp = self.client.get(reverse("analisis:hasil"))
         self.assertContains(resp, "Warm Autumn")
         self.assertContains(resp, "#B55F42")
+        self.assertContains(resp, 'id="foto-hasil"')
+        self.assertContains(resp, 'data-clear-photo')
+        self.assertNotContains(resp, "data:image/")
+        html = resp.content.decode()
+        self.assertLess(html.index("analisis/js/photo.js"), html.index("analisis/js/hasil.js"))
+        self.assertContains(resp, "analisis/js/hasil.js?v=2")
+        self.assertContains(resp, "analisis/css/hasil.css?v=3")
+
+    def test_hal_proses_memuat_javascript_terbaru(self):
+        response = self.client.get(reverse("analisis:proses"))
+        self.assertContains(response, "analisis/js/proses.js?v=2")
 
     def test_kode_error_tidak_dikenal_memakai_default(self):
         self.assertContains(self.client.get(reverse("analisis:error") + "?kode=<script>"), "Terjadi kesalahan")
@@ -231,6 +242,86 @@ class DashboardAdminTests(TestCase):
         self.assertContains(response, "Analisis harian")
         self.assertNotContains(response, "Pengguna guest terdeteksi")
 
+    def test_statistik_mengagregasi_undertone_dan_filter_7_hari_atau_6_bulan(self):
+        today = timezone.localdate()
+        start_month_index = today.year * 12 + today.month - 1 - 5
+        monthly_start = date(start_month_index // 12, start_month_index % 12 + 1, 1)
+        DailyAnalysisStat.objects.create(
+            date=today - timedelta(days=2),
+            attempts=4,
+            successes=3,
+            warm_results=1,
+            cool_results=1,
+            neutral_results=1,
+            warm_autumn=2,
+            cool_summer=1,
+        )
+        DailyAnalysisStat.objects.create(
+            date=today.replace(day=1) - timedelta(days=8),
+            attempts=5,
+            successes=5,
+            warm_results=2,
+            cool_results=2,
+            neutral_results=1,
+            warm_spring=2,
+            cool_winter=3,
+        )
+        DailyAnalysisStat.objects.create(
+            date=monthly_start - timedelta(days=1),
+            attempts=6,
+            successes=6,
+            warm_results=3,
+            cool_results=2,
+            neutral_results=1,
+        )
+        self.client.force_login(self.admin)
+
+        daily = self.client.get(reverse("analisis:admin_statistics"), {"period": "daily"})
+        self.assertEqual(daily.context["total_attempts"], 4)
+        self.assertEqual(daily.context["total_successes"], 3)
+        self.assertEqual(daily.context["tone_totals"], {"warm": 1, "cool": 1, "neutral": 1})
+        self.assertEqual(daily.context["season_totals"], {
+            "warm_spring": 0,
+            "cool_summer": 1,
+            "warm_autumn": 2,
+            "cool_winter": 0,
+        })
+        self.assertEqual(len(daily.context["buckets"]), 7)
+        self.assertEqual(daily.context["failure_rate"], "25,0")
+        self.assertContains(daily, "Warm Autumn")
+        self.assertContains(daily, "Cool Winter")
+        self.assertNotContains(daily, "Data pada halaman ini adalah contoh")
+
+        monthly = self.client.get(reverse("analisis:admin_statistics"), {"period": "monthly"})
+        self.assertEqual(monthly.context["total_attempts"], 9)
+        self.assertEqual(monthly.context["tone_totals"], {"warm": 3, "cool": 3, "neutral": 2})
+        self.assertEqual(monthly.context["season_totals"], {
+            "warm_spring": 2,
+            "cool_summer": 1,
+            "warm_autumn": 2,
+            "cool_winter": 3,
+        })
+        self.assertEqual(len(monthly.context["buckets"]), 6)
+
+    def test_statistik_menampilkan_keadaan_kosong_dan_menolak_filter_tidak_valid(self):
+        self.client.force_login(self.admin)
+        response = self.client.get(reverse("analisis:admin_statistics"), {"period": "yearly"})
+        self.assertEqual(response.status_code, 400)
+
+        response = self.client.get(reverse("analisis:admin_statistics"), {"period": "daily"})
+        self.assertEqual(response.status_code, 200)
+        self.assertContains(response, "Belum ada data analisis untuk 7 hari terakhir")
+        self.assertContains(response, "Belum ada data kategori musim")
+
+        DailyAnalysisStat.objects.create(
+            date=timezone.localdate(),
+            attempts=2,
+            successes=2,
+        )
+        response = self.client.get(reverse("analisis:admin_statistics"), {"period": "daily"})
+        self.assertContains(response, "2 hasil historis")
+        self.assertContains(response, "Belum ada hasil undertone yang tercatat")
+
     def test_login_kosong_menampilkan_peringatan_per_field(self):
         response = self.client.post(reverse("analisis:admin_login"), {})
 
@@ -273,7 +364,7 @@ class DashboardAdminTests(TestCase):
         routes = (
             ("admin_users", ("Data pengguna", "Alya Putri", "alya@example.com", "Warm Autumn")),
             ("admin_references", ("Referensi warna", "Terracotta")),
-            ("admin_statistics", ("Statistik penggunaan", "Tren analisis bulanan")),
+            ("admin_statistics", ("Statistik penggunaan", "Tren undertone")),
         )
         for route, expected_content in routes:
             response = self.client.get(reverse(f"analisis:{route}"))
@@ -342,71 +433,6 @@ class DashboardAdminTests(TestCase):
         self.assertEqual(dashboard_response.status_code, 302)
 
 
-# --- Tes etika AI: persetujuan, keyakinan rendah, foto tidak disimpan --------------
-import os
-import tempfile
-from unittest import mock
-
-from django.core.files.uploadedfile import SimpleUploadedFile
-from django.test import TestCase, override_settings
-from django.urls import reverse
-
-
-class EtikaAITests(TestCase):
-    def _foto(self):
-        return SimpleUploadedFile("foto.jpg", b"bukan-foto-asli", content_type="image/jpeg")
-
-    def _setuju(self):
-        self.client.post(reverse("analisis:setuju"), {"setuju": "1"})
-
-    def _hasil(self, keyakinan):
-        return {"musim": "warm-autumn", "undertone": "hangat", "kecerahan": "Sedang",
-                "kontras": "Rendah", "keyakinan": keyakinan, "metrik": {"hue": 62.0}}
-
-    def test_tanpa_persetujuan_ditolak(self):
-        r = self.client.post(reverse("analisis:api_analisis"), {"foto": self._foto()})
-        self.assertEqual(r.status_code, 403)
-        self.assertEqual(r.json()["kode"], "persetujuan")
-        self.assertNotIn("hasil_analisis", self.client.session)
-        self.assertFalse(DailyAnalysisStat.objects.exists())
-
-    def test_keyakinan_rendah_tidak_menampilkan_hasil(self):
-        self._setuju()
-        with mock.patch("analisis.services.analisis_foto", return_value=self._hasil(0.45)):
-            r = self.client.post(reverse("analisis:api_analisis"), {"foto": self._foto()})
-        self.assertEqual(r.status_code, 422)
-        self.assertEqual(r.json()["kode"], "keyakinan_rendah")
-        self.assertNotIn("hasil_analisis", self.client.session)
-        stat = DailyAnalysisStat.objects.get(date=timezone.localdate())
-        self.assertEqual(stat.attempts, 1)
-        self.assertEqual(stat.successes, 0)
-
-    def test_keyakinan_cukup_menampilkan_hasil_dan_panel_literasi(self):
-        self._setuju()
-        with mock.patch("analisis.services.analisis_foto", return_value=self._hasil(0.9)):
-            r = self.client.post(reverse("analisis:api_analisis"), {"foto": self._foto()})
-        self.assertEqual(r.status_code, 200)
-        self.assertIn("hasil_analisis", self.client.session)
-        stat = DailyAnalysisStat.objects.get(date=timezone.localdate())
-        self.assertEqual(stat.attempts, 1)
-        self.assertEqual(stat.successes, 1)
-        self.assertEqual(stat.warm_autumn, 1)
-        halaman = self.client.get(reverse("analisis:hasil"))
-        self.assertContains(halaman, "Bagaimana AI ini bekerja dan batasannya")
-        self.assertContains(halaman, "90%")
-
-    def test_halaman_error_baru_tersedia(self):
-        for kode, judul in (("persetujuan", "Persetujuan diperlukan"),
-                            ("keyakinan_rendah", "Hasil belum cukup meyakinkan")):
-            r = self.client.get(reverse("analisis:error"), {"kode": kode})
-            self.assertContains(r, judul)
-
-    def test_foto_tidak_disimpan_di_media(self):
-        with tempfile.TemporaryDirectory() as tmp, override_settings(MEDIA_ROOT=tmp):
-            self._setuju()
-            with mock.patch("analisis.services.analisis_foto", return_value=self._hasil(0.9)):
-                self.client.post(reverse("analisis:api_analisis"), {"foto": self._foto()})
-            self.assertEqual(os.listdir(tmp), [])
 class ReferenceManagementTests(TestCase):
     def setUp(self):
         self.admin = get_user_model().objects.create_user(
@@ -519,3 +545,91 @@ class ReferenceManagementTests(TestCase):
         self.assertEqual(ReferenceColor.objects.count(), initial_count)
 
 
+# --- Tes etika AI: persetujuan, keyakinan rendah, foto tidak disimpan --------------
+import os
+import tempfile
+from unittest import mock
+
+from django.core.files.uploadedfile import SimpleUploadedFile
+from django.test import TestCase, override_settings
+from django.urls import reverse
+
+
+class EtikaAITests(TestCase):
+    def _foto(self):
+        return SimpleUploadedFile("foto.jpg", b"bukan-foto-asli", content_type="image/jpeg")
+
+    def _setuju(self):
+        self.client.post(reverse("analisis:setuju"), {"setuju": "1"})
+
+    def _hasil(self, keyakinan):
+        return {"musim": "warm-autumn", "undertone": "hangat", "kecerahan": "Sedang",
+                "kontras": "Rendah", "keyakinan": keyakinan, "metrik": {"hue": 62.0}}
+
+    def test_tanpa_persetujuan_ditolak(self):
+        r = self.client.post(reverse("analisis:api_analisis"), {"foto": self._foto()})
+        self.assertEqual(r.status_code, 403)
+        self.assertEqual(r.json()["kode"], "persetujuan")
+        self.assertNotIn("hasil_analisis", self.client.session)
+        self.assertFalse(DailyAnalysisStat.objects.exists())
+
+    def test_keyakinan_rendah_tidak_menampilkan_hasil(self):
+        self._setuju()
+        with mock.patch("analisis.services.analisis_foto", return_value=self._hasil(0.45)):
+            r = self.client.post(reverse("analisis:api_analisis"), {"foto": self._foto()})
+        self.assertEqual(r.status_code, 422)
+        self.assertEqual(r.json()["kode"], "keyakinan_rendah")
+        self.assertNotIn("hasil_analisis", self.client.session)
+        stat = DailyAnalysisStat.objects.get(date=timezone.localdate())
+        self.assertEqual(stat.attempts, 1)
+        self.assertEqual(stat.successes, 0)
+
+    def test_keyakinan_cukup_menampilkan_hasil_dan_panel_literasi(self):
+        self._setuju()
+        with mock.patch("analisis.services.analisis_foto", return_value=self._hasil(0.9)):
+            r = self.client.post(reverse("analisis:api_analisis"), {"foto": self._foto()})
+        self.assertEqual(r.status_code, 200)
+        self.assertIn("hasil_analisis", self.client.session)
+        self.assertNotIn("foto", self.client.session["hasil_analisis"])
+        self.assertFalse(AnalysisRecord.objects.exists())
+        stat = DailyAnalysisStat.objects.get(date=timezone.localdate())
+        self.assertEqual(stat.attempts, 1)
+        self.assertEqual(stat.successes, 1)
+        self.assertEqual(stat.warm_autumn, 1)
+        self.assertEqual(stat.warm_results, 1)
+        self.assertEqual(stat.cool_results, 0)
+        self.assertEqual(stat.neutral_results, 0)
+        halaman = self.client.get(reverse("analisis:hasil"))
+        self.assertContains(halaman, "Bagaimana AI ini bekerja dan batasannya")
+        self.assertContains(halaman, "90%")
+
+    def test_api_mencatat_undertone_dingin_dan_netral(self):
+        self._setuju()
+        for undertone in ("dingin", "netral"):
+            hasil = self._hasil(0.9)
+            hasil["musim"] = "cool-summer"
+            hasil["undertone"] = undertone
+            with mock.patch("analisis.services.analisis_foto", return_value=hasil):
+                response = self.client.post(
+                    reverse("analisis:api_analisis"),
+                    {"foto": self._foto()},
+                )
+            self.assertEqual(response.status_code, 200)
+
+        stat = DailyAnalysisStat.objects.get(date=timezone.localdate())
+        self.assertEqual(stat.warm_results, 0)
+        self.assertEqual(stat.cool_results, 1)
+        self.assertEqual(stat.neutral_results, 1)
+
+    def test_halaman_error_baru_tersedia(self):
+        for kode, judul in (("persetujuan", "Persetujuan diperlukan"),
+                            ("keyakinan_rendah", "Hasil belum cukup meyakinkan")):
+            r = self.client.get(reverse("analisis:error"), {"kode": kode})
+            self.assertContains(r, judul)
+
+    def test_foto_tidak_disimpan_di_media(self):
+        with tempfile.TemporaryDirectory() as tmp, override_settings(MEDIA_ROOT=tmp):
+            self._setuju()
+            with mock.patch("analisis.services.analisis_foto", return_value=self._hasil(0.9)):
+                self.client.post(reverse("analisis:api_analisis"), {"foto": self._foto()})
+            self.assertEqual(os.listdir(tmp), [])

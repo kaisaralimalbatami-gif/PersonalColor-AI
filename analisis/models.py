@@ -97,6 +97,9 @@ class DailyAnalysisStat(models.Model):
     date = models.DateField(unique=True)
     attempts = models.PositiveIntegerField(default=0)
     successes = models.PositiveIntegerField(default=0)
+    warm_results = models.PositiveIntegerField(default=0)
+    cool_results = models.PositiveIntegerField(default=0)
+    neutral_results = models.PositiveIntegerField(default=0)
     warm_spring = models.PositiveIntegerField(default=0)
     cool_summer = models.PositiveIntegerField(default=0)
     warm_autumn = models.PositiveIntegerField(default=0)
@@ -108,9 +111,13 @@ class DailyAnalysisStat(models.Model):
         verbose_name_plural = "statistik analisis harian"
 
     @classmethod
-    def record_attempt(cls, season=None):
+    def record_attempt(cls, season=None, undertone=None):
         if season is not None and season not in SEASON_COUNT_FIELDS:
             raise ValueError(f"Kategori musim tidak dikenal: {season}")
+        if season is not None and undertone not in ("hangat", "dingin", "netral"):
+            raise ValueError(f"Undertone tidak dikenal: {undertone}")
+        if season is None and undertone is not None:
+            raise ValueError("Undertone hanya boleh dicatat untuk analisis berhasil.")
 
         stat, _ = cls.objects.get_or_create(date=timezone.localdate())
         increments = {"attempts": F("attempts") + 1}
@@ -118,5 +125,11 @@ class DailyAnalysisStat(models.Model):
             increments["successes"] = F("successes") + 1
             season_field = SEASON_COUNT_FIELDS[season]
             increments[season_field] = F(season_field) + 1
+            tone_field = {
+                "hangat": "warm_results",
+                "dingin": "cool_results",
+                "netral": "neutral_results",
+            }[undertone]
+            increments[tone_field] = F(tone_field) + 1
 
         cls.objects.filter(pk=stat.pk).update(**increments)

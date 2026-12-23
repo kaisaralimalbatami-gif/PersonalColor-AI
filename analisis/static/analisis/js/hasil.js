@@ -2,6 +2,26 @@ document.addEventListener("DOMContentLoaded", function () {
   var root = document.getElementById("konten");
   var form = document.getElementById("form-email");
   var musim = JSON.parse(document.getElementById("data-musim").textContent);
+  var foto = document.getElementById("foto-hasil");
+  var placeholder = document.getElementById("foto-placeholder");
+  var caption = document.getElementById("foto-caption");
+
+  document.querySelectorAll("a[href]").forEach(function (link) {
+    link.addEventListener("click", AuraPhoto.hapus);
+  });
+
+  var fotoTersimpan = AuraPhoto.ambil();
+  if (foto && fotoTersimpan && /^data:image\/(?:jpeg|png);base64,/.test(fotoTersimpan)) {
+    foto.addEventListener("load", function () {
+      foto.hidden = false;
+      placeholder.hidden = true;
+      caption.hidden = true;
+    }, { once: true });
+    foto.addEventListener("error", AuraPhoto.hapus, { once: true });
+    foto.src = fotoTersimpan;
+  } else if (fotoTersimpan) {
+    AuraPhoto.hapus();
+  }
 
   /* --- Kirim email --- */
   function setGalat(id, pesan, input) {

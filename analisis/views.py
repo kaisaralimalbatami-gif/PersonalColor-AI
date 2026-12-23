@@ -1,4 +1,4 @@
-from datetime import timedelta
+from datetime import date, timedelta
 
 from django.conf import settings
 from django.contrib import messages
@@ -22,6 +22,56 @@ from .models import AnalysisRecord, DailyAnalysisStat, FashionRecommendation, Re
 
 SESSION_KEY = "hasil_analisis"
 SESSION_PERSETUJUAN = "persetujuan_foto"
+
+STATISTICS_TONE_SERIES = (
+    ("warm", "warm", "Warm", "#c66b46"),
+    ("cool", "cool", "Cool", "#6388a6"),
+    ("neutral", "neutral", "Neutral", "#8d7b91"),
+)
+STATISTICS_SEASON_SERIES = (
+    ("warm_spring", "warm-spring", "Warm Spring", "#c66b46"),
+    ("cool_summer", "cool-summer", "Cool Summer", "#6388a6"),
+    ("warm_autumn", "warm-autumn", "Warm Autumn", "#a7513e"),
+    ("cool_winter", "cool-winter", "Cool Winter", "#4a8296"),
+)
+
+
+def _build_statistics_chart(buckets, categories):
+    max_count = max(
+        (bucket[data_key] for bucket in buckets for data_key, _, _, _ in categories),
+        default=0,
+    )
+    scale_max = max(max_count, 4)
+    x_start, x_width, y_bottom, y_range = 42, 578, 175, 155
+    series = []
+    for data_key, css_key, label, color in categories:
+        points = []
+        for index, bucket in enumerate(buckets):
+            x = x_start + x_width * index / (len(buckets) - 1)
+            value = bucket[data_key]
+            y = y_bottom - value * y_range / scale_max
+            points.append({
+                "x": f"{x:.1f}",
+                "y": f"{y:.1f}",
+                "value": value,
+                "label": bucket["label"],
+            })
+        series.append({
+            "key": css_key,
+            "label": label,
+            "color": color,
+            "points": points,
+            "path": " ".join(f'{point["x"]},{point["y"]}' for point in points),
+            "total": sum(bucket[data_key] for bucket in buckets),
+        })
+    y_labels = [
+        {
+            "value": round(scale_max * (4 - index) / 4),
+            "y": f"{y_bottom - y_range * index / 4:.1f}",
+        }
+        for index in range(5)
+    ]
+    return series, y_labels
 
 
 @ensure_csrf_cookie
@@ -303,6 +353,12 @@ def admin_references(request):
             "hindari": [color for color in colors if color.category == ReferenceColor.Category.AVOID],
             "fashion": list(season.fashion.all()),
         })
+    selected_season = request.GET.get("season", "warm-autumn")
+    if selected_season not in {season["key"] for season in seasons}:
+        selected_season = seasons[0]["key"] if seasons else ""
+    selected_tab = request.GET.get("tab", "recommended")
+    if selected_tab not in ("recommended", "avoid", "fashion"):
+        selected_tab = "recommended"
     return render(request, "analisis/admin/references.html", _admin_context(
         request, "Referensi warna", "references", {
             "seasons": seasons,
@@ -311,62 +367,6 @@ def admin_references(request):
         },
     ))
 
-
-@login_required(login_url="analisis:admin_login")
-def admin_statistics(request):
-    if not request.user.is_staff:
-        raise PermissionDenied
-    return render(request, "analisis/admin/statistics.html", _admin_context(
-        request, "Statistik", "statistics", {},
-    ))
-
-
-@require_POST
-@login_required(login_url="analisis:admin_login")
-def admin_logout(request):
-    if not request.user.is_staff:
-        raise PermissionDenied
-    logout(request)
-    return redirect("analisis:admin_login")
-
-
-def kamera(request):
-    """Langkah 1 dari 3: ambil foto dengan kamera."""
-    return render(request, "analisis/kamera.html")
-
-
-@ensure_csrf_cookie
-def proses(request):
-    """Langkah 2 dari 3: foto dikirim ke API analisis oleh proses.js."""
-    return render(request, "analisis/proses.html")
-
-
-@require_POST
-def api_analisis(request):
-    """Terima foto, analisis di memori, simpan HASIL (bukan foto) di sesi."""
-    if not request.session.get(SESSION_PERSETUJUAN):
-        return JsonResponse({"ok": False, "kode": "persetujuan"}, status=403)
-    foto = request.FILES.get("foto")
-    if foto is None:
-        return JsonResponse({"ok": False, "kode": "format"}, status=400)
-    try:
-        hasil = services.analisis_foto(foto.read(), path_model=getattr(settings, "MEDIAPIPE_FACE_MODEL", None))
-    except services.AnalisisError as err:
-        DailyAnalysisStat.record_attempt()
-        return JsonResponse({"ok": False, "kode": err.kode}, status=422 if err.kode != "server" else 500)
-    if hasil["keyakinan"] < services.MIN_KEYAKINAN:
-        request.session.pop(SESSION_KEY, None)   # hasil tidak dipaksakan
-        DailyAnalysisStat.record_attempt()
-    selected_season = request.GET.get("season", "warm-autumn")
-    if selected_season not in {season["key"] for season in seasons}:
-        selected_season = seasons[0]["key"] if seasons else ""
-    selected_tab = request.GET.get("tab", "recommended")
-    if selected_tab not in ("recommended", "avoid", "fashion"):
-        selected_tab = "recommended"
-        return JsonResponse({"ok": False, "kode": "keyakinan_rendah"}, status=422)
-    DailyAnalysisStat.record_attempt(season=hasil["musim"])
-    request.session[SESSION_KEY] = hasil
-    return JsonResponse({"ok": True})
 
 def _redirect_to_reference_season(season_key, tab="recommended"):
     return redirect(f"{reverse('analisis:admin_references')}?season={season_key}&tab={tab}")
@@ -468,6 +468,165 @@ def admin_reference_fashion_delete(request, fashion_id):
     return _redirect_to_reference_season(season_key, "fashion")
 
 
+@login_required(login_url="analisis:admin_login")
+def admin_statistics(request):
+    if not request.user.is_staff:
+        raise PermissionDenied
+
+    period = request.GET.get("period", "monthly")
+    if period not in ("daily", "monthly"):
+        return HttpResponseBadRequest("Filter periode tidak valid.")
+
+    today = timezone.localdate()
+    if period == "daily":
+        start_date = today - timedelta(days=6)
+        bucket_dates = [start_date + timedelta(days=offset) for offset in range(7)]
+        period_label = "7 hari terakhir"
+        average_unit = "/hari"
+    else:
+        month_index = today.year * 12 + today.month - 1 - 5
+        start_date = date(month_index // 12, month_index % 12 + 1, 1)
+        bucket_dates = []
+        month_names = ("Jan", "Feb", "Mar", "Apr", "Mei", "Jun", "Jul", "Agu", "Sep", "Okt", "Nov", "Des")
+        for offset in range(6):
+            current_month = month_index + offset
+            year, month = divmod(current_month, 12)
+            bucket_dates.append(date(year, month + 1, 1))
+        period_label = "6 bulan terakhir"
+        average_unit = "/bulan"
+
+    rows_by_date = {
+        stat.date: stat
+        for stat in DailyAnalysisStat.objects.filter(date__range=(start_date, today))
+    }
+    buckets = []
+    for bucket_date in bucket_dates:
+        if period == "daily":
+            label = bucket_date.strftime("%d/%m")
+            bucket_rows = [rows_by_date.get(bucket_date)]
+        else:
+            year, month = bucket_date.year, bucket_date.month
+            label = f"{month_names[month - 1]} {str(year)[-2:]}"
+            bucket_rows = [
+                stat for date, stat in rows_by_date.items()
+                if date.year == year and date.month == month
+            ]
+        bucket_rows = [stat for stat in bucket_rows if stat is not None]
+        buckets.append({
+            "label": label,
+            "attempts": sum(stat.attempts for stat in bucket_rows),
+            "successes": sum(stat.successes for stat in bucket_rows),
+            "warm": sum(stat.warm_results for stat in bucket_rows),
+            "cool": sum(stat.cool_results for stat in bucket_rows),
+            "neutral": sum(stat.neutral_results for stat in bucket_rows),
+            "warm_spring": sum(stat.warm_spring for stat in bucket_rows),
+            "cool_summer": sum(stat.cool_summer for stat in bucket_rows),
+            "warm_autumn": sum(stat.warm_autumn for stat in bucket_rows),
+            "cool_winter": sum(stat.cool_winter for stat in bucket_rows),
+        })
+
+    total_attempts = sum(bucket["attempts"] for bucket in buckets)
+    total_successes = sum(bucket["successes"] for bucket in buckets)
+    tone_totals = {
+        "warm": sum(bucket["warm"] for bucket in buckets),
+        "cool": sum(bucket["cool"] for bucket in buckets),
+        "neutral": sum(bucket["neutral"] for bucket in buckets),
+    }
+    season_totals = {
+        key: sum(bucket[key] for bucket in buckets)
+        for key, _, _, _ in STATISTICS_SEASON_SERIES
+    }
+    tone_total = sum(tone_totals.values())
+    season_total = sum(season_totals.values())
+    failed_attempts = max(total_attempts - total_successes, 0)
+    failure_rate = failed_attempts * 100 / total_attempts if total_attempts else 0
+    average_successes = total_successes / len(buckets) if buckets else 0
+    tone_labels = {"warm": "Warm", "cool": "Cool", "neutral": "Neutral"}
+    season_labels = {key: label for key, _, label, _ in STATISTICS_SEASON_SERIES}
+    dominant_tone = max(tone_totals, key=tone_totals.get) if tone_total else None
+    dominant_season = max(season_totals, key=season_totals.get) if season_total else None
+    tone_chart_series, tone_chart_y_labels = _build_statistics_chart(
+        buckets, STATISTICS_TONE_SERIES,
+    )
+    season_chart_series, season_chart_y_labels = _build_statistics_chart(
+        buckets, STATISTICS_SEASON_SERIES,
+    )
+
+    return render(request, "analisis/admin/statistics.html", _admin_context(
+        request, "Statistik", "statistics", {
+            "period": period,
+            "period_label": period_label,
+            "average_unit": average_unit,
+            "buckets": buckets,
+            "total_attempts": total_attempts,
+            "total_successes": total_successes,
+            "failed_attempts": failed_attempts,
+            "failure_rate": f"{failure_rate:.1f}".replace(".", ","),
+            "average_successes": f"{average_successes:.1f}".replace(".", ","),
+            "tone_totals": tone_totals,
+            "tone_total": tone_total,
+            "tone_labels": tone_labels,
+            "dominant_tone": dominant_tone,
+            "dominant_tone_label": tone_labels.get(dominant_tone),
+            "dominant_tone_count": tone_totals.get(dominant_tone, 0),
+            "season_totals": season_totals,
+            "season_total": season_total,
+            "dominant_season": dominant_season,
+            "dominant_season_label": season_labels.get(dominant_season),
+            "dominant_season_count": season_totals.get(dominant_season, 0),
+            "tone_chart_series": tone_chart_series,
+            "tone_chart_y_labels": tone_chart_y_labels,
+            "season_chart_series": season_chart_series,
+            "season_chart_y_labels": season_chart_y_labels,
+            "has_data": total_attempts > 0,
+            "has_tone_data": tone_total > 0,
+            "has_season_data": season_total > 0,
+            "missing_tone_results": max(total_successes - tone_total, 0),
+        },
+    ))
+
+
+@require_POST
+@login_required(login_url="analisis:admin_login")
+def admin_logout(request):
+    if not request.user.is_staff:
+        raise PermissionDenied
+    logout(request)
+    return redirect("analisis:admin_login")
+
+
+def kamera(request):
+    """Langkah 1 dari 3: ambil foto dengan kamera."""
+    return render(request, "analisis/kamera.html")
+
+
+@ensure_csrf_cookie
+def proses(request):
+    """Langkah 2 dari 3: foto dikirim ke API analisis oleh proses.js."""
+    return render(request, "analisis/proses.html")
+
+
+@require_POST
+def api_analisis(request):
+    """Terima foto, analisis di memori, simpan HASIL (bukan foto) di sesi."""
+    if not request.session.get(SESSION_PERSETUJUAN):
+        return JsonResponse({"ok": False, "kode": "persetujuan"}, status=403)
+    foto = request.FILES.get("foto")
+    if foto is None:
+        return JsonResponse({"ok": False, "kode": "format"}, status=400)
+    try:
+        hasil = services.analisis_foto(foto.read(), path_model=getattr(settings, "MEDIAPIPE_FACE_MODEL", None))
+    except services.AnalisisError as err:
+        DailyAnalysisStat.record_attempt()
+        return JsonResponse({"ok": False, "kode": err.kode}, status=422 if err.kode != "server" else 500)
+    if hasil["keyakinan"] < services.MIN_KEYAKINAN:
+        request.session.pop(SESSION_KEY, None)   # hasil tidak dipaksakan
+        DailyAnalysisStat.record_attempt()
+        return JsonResponse({"ok": False, "kode": "keyakinan_rendah"}, status=422)
+    DailyAnalysisStat.record_attempt(season=hasil["musim"], undertone=hasil["undertone"])
+    request.session[SESSION_KEY] = hasil
+    return JsonResponse({"ok": True})
+
 
 def _alasan(ringkas):
     """Satu kalimat dasar penentuan undertone (transparansi)."""
@@ -483,12 +642,38 @@ def _alasan(ringkas):
             f"batas dingin ({dingin:.0f}) dan batas hangat ({hangat:.0f}).")
 
 
+def _reference_display(season):
+    colors = list(season.colors.all())
+    return {
+        "nama": season.name,
+        "kelas": season.css_class,
+        "deskripsi": season.description,
+        "undertone": season.undertone,
+        "palet": [
+            (color.name, color.hex_code)
+            for color in colors if color.category == ReferenceColor.Category.RECOMMENDED
+        ],
+        "hindari": [
+            (color.name, color.hex_code)
+            for color in colors if color.category == ReferenceColor.Category.AVOID
+        ],
+        "hindari_catatan": season.avoid_note,
+        "fashion": [(item.title, item.description) for item in season.fashion.all()],
+        "ringkasan": season.summary,
+    }
+
+
 @ensure_csrf_cookie
 def hasil(request):
     """Langkah 3 dari 3: tampilkan hasil analisis dari sesi."""
     ringkas = request.session.get(SESSION_KEY)
     if not ringkas or ringkas.get("musim") not in data.MUSIM:
         return redirect("analisis:beranda")
+    season = get_object_or_404(
+        ReferenceSeason.objects.prefetch_related("colors", "fashion"),
+        pk=ringkas["musim"],
+    )
+    musim = _reference_display(season)
     return render(request, "analisis/hasil.html", {
         "musim": musim,
         "undertone": ringkas["undertone"].capitalize(),
@@ -555,29 +740,3 @@ def error(request):
     judul, pesan, tips = data.KESALAHAN[kode]
     return render(request, "analisis/error.html", {"judul": judul, "pesan": pesan, "tips": tips, "kode": kode},
                   status=200)
-def _reference_display(season):
-    colors = list(season.colors.all())
-    return {
-        "nama": season.name,
-        "kelas": season.css_class,
-        "deskripsi": season.description,
-        "undertone": season.undertone,
-        "palet": [
-            (color.name, color.hex_code)
-            for color in colors if color.category == ReferenceColor.Category.RECOMMENDED
-        ],
-        "hindari": [
-            (color.name, color.hex_code)
-            for color in colors if color.category == ReferenceColor.Category.AVOID
-        ],
-        "hindari_catatan": season.avoid_note,
-        "fashion": [(item.title, item.description) for item in season.fashion.all()],
-        "ringkasan": season.summary,
-    }
-
-
-    season = get_object_or_404(
-        ReferenceSeason.objects.prefetch_related("colors", "fashion"),
-        pk=ringkas["musim"],
-    )
-    musim = _reference_display(season)
