@@ -7,17 +7,18 @@ from django.contrib.auth.decorators import login_required
 from django.contrib.auth.forms import AuthenticationForm
 from django.core.exceptions import PermissionDenied
 from django.core.mail import send_mail
-from django.db.models import Sum
-from django.http import JsonResponse
+from django.db.models import Max, Sum
+from django.http import HttpResponseBadRequest, JsonResponse
 from django.shortcuts import get_object_or_404, redirect, render
+from django.urls import reverse
 from django.utils import timezone
 from django.utils.http import url_has_allowed_host_and_scheme
 from django.views.decorators.csrf import ensure_csrf_cookie
 from django.views.decorators.http import require_GET, require_http_methods, require_POST
 
 from . import data, services
-from .forms import KirimHasilForm
-from .models import AnalysisRecord, DailyAnalysisStat
+from .forms import FashionRecommendationForm, KirimHasilForm, ReferenceColorForm
+from .models import AnalysisRecord, DailyAnalysisStat, FashionRecommendation, ReferenceColor, ReferenceSeason
 
 SESSION_KEY = "hasil_analisis"
 SESSION_PERSETUJUAN = "persetujuan_foto"
@@ -27,7 +28,28 @@ SESSION_PERSETUJUAN = "persetujuan_foto"
 def beranda(request):
     """Halaman utama: tombol "Unggah foto" dan "Gunakan kamera"."""
     request.session.pop(SESSION_PERSETUJUAN, None)   # persetujuan diminta ulang tiap analisis
-    return render(request, "analisis/beranda.html")
+    palettes = []
+    for season in ReferenceSeason.objects.prefetch_related("colors"):
+        palettes.append({
+            "key": season.key,
+            "name": season.name,
+            "short_name": season.name.split()[-1],
+            "css_class": season.css_class,
+            "description": season.description,
+            "undertone": season.undertone,
+            "colors": [
+                color for color in season.colors.all()
+                if color.category == ReferenceColor.Category.RECOMMENDED
+            ],
+        })
+    featured_palette = next(
+        (palette for palette in palettes if palette["key"] == "warm-autumn"),
+        palettes[0] if palettes else None,
+    )
+    return render(request, "analisis/beranda.html", {
+        "palettes": palettes,
+        "featured_palette": featured_palette,
+    })
 
 
 @require_POST
@@ -208,7 +230,9 @@ def dashboard(request):
         "analysis_change": analysis_change,
         "analysis_change_is_negative": analysis_change_is_negative,
         "saved_email_count": AnalysisRecord.objects.order_by().values("email").distinct().count(),
-        "palette_color_count": sum(len(season["palet"]) for season in data.MUSIM.values()),
+        "palette_color_count": ReferenceColor.objects.filter(
+            category=ReferenceColor.Category.RECOMMENDED,
+        ).count(),
         "success_rate": rate_display,
         "total_attempts": total_attempts,
         "has_analyses": bool(total_attempts),
@@ -259,27 +283,32 @@ def admin_user_delete(request, record_id):
 def admin_references(request):
     if not request.user.is_staff:
         raise PermissionDenied
-    seasons = []
     labels = {
-        "warm-spring": ("spring", "Musim Semi", "Spring"),
-        "cool-summer": ("summer", "Musim Panas", "Summer"),
-        "warm-autumn": ("autumn", "Musim Gugur", "Autumn"),
-        "cool-winter": ("winter", "Musim Dingin", "Winter"),
+        "warm-spring": "Musim Semi",
+        "cool-summer": "Musim Panas",
+        "warm-autumn": "Musim Gugur",
+        "cool-winter": "Musim Dingin",
     }
-    for key, (season_class, label, english_label) in labels.items():
-        musim = data.MUSIM[key]
+    seasons = []
+    for season in ReferenceSeason.objects.prefetch_related("colors", "fashion"):
+        colors = list(season.colors.all())
         seasons.append({
-            "key": key,
-            "kelas": season_class,
-            "label": label,
-            "english_label": english_label,
-            "nama": musim["nama"],
-            "deskripsi": musim["deskripsi"],
-            "palet": musim["palet"],
-            "fashion": musim["fashion"],
+            "key": season.key,
+            "kelas": season.css_class,
+            "label": labels[season.key],
+            "english_label": season.name.split()[-1],
+            "nama": season.name,
+            "deskripsi": season.description,
+            "palet": [color for color in colors if color.category == ReferenceColor.Category.RECOMMENDED],
+            "hindari": [color for color in colors if color.category == ReferenceColor.Category.AVOID],
+            "fashion": list(season.fashion.all()),
         })
     return render(request, "analisis/admin/references.html", _admin_context(
-        request, "Referensi warna", "references", {"seasons": seasons},
+        request, "Referensi warna", "references", {
+            "seasons": seasons,
+            "selected_season": selected_season,
+            "selected_tab": selected_tab,
+        },
     ))
 
 
@@ -328,10 +357,116 @@ def api_analisis(request):
     if hasil["keyakinan"] < services.MIN_KEYAKINAN:
         request.session.pop(SESSION_KEY, None)   # hasil tidak dipaksakan
         DailyAnalysisStat.record_attempt()
+    selected_season = request.GET.get("season", "warm-autumn")
+    if selected_season not in {season["key"] for season in seasons}:
+        selected_season = seasons[0]["key"] if seasons else ""
+    selected_tab = request.GET.get("tab", "recommended")
+    if selected_tab not in ("recommended", "avoid", "fashion"):
+        selected_tab = "recommended"
         return JsonResponse({"ok": False, "kode": "keyakinan_rendah"}, status=422)
     DailyAnalysisStat.record_attempt(season=hasil["musim"])
     request.session[SESSION_KEY] = hasil
     return JsonResponse({"ok": True})
+
+def _redirect_to_reference_season(season_key, tab="recommended"):
+    return redirect(f"{reverse('analisis:admin_references')}?season={season_key}&tab={tab}")
+
+
+@require_POST
+@login_required(login_url="analisis:admin_login")
+def admin_reference_color_add(request, season_key, category):
+    if not request.user.is_staff:
+        raise PermissionDenied
+    season = get_object_or_404(ReferenceSeason, pk=season_key)
+    if category not in ReferenceColor.Category.values:
+        raise PermissionDenied
+
+    form = ReferenceColorForm(request.POST)
+    if form.is_valid():
+        last_position = season.colors.filter(category=category).aggregate(value=Max("position"))["value"]
+        color = form.save(commit=False)
+        color.season = season
+        color.category = category
+        color.position = (last_position if last_position is not None else -1) + 1
+        color.save()
+        messages.success(request, "Warna referensi berhasil ditambahkan.")
+    else:
+        messages.error(request, f"Data warna tidak valid: {form.errors.as_text()}")
+    return _redirect_to_reference_season(season.key, category)
+
+
+@require_POST
+@login_required(login_url="analisis:admin_login")
+def admin_reference_color_update(request, color_id):
+    if not request.user.is_staff:
+        raise PermissionDenied
+    color = get_object_or_404(ReferenceColor.objects.select_related("season"), pk=color_id)
+    form = ReferenceColorForm(request.POST, instance=color)
+    if form.is_valid():
+        form.save()
+        messages.success(request, "Warna referensi berhasil diperbarui.")
+    else:
+        messages.error(request, f"Data warna tidak valid: {form.errors.as_text()}")
+    return _redirect_to_reference_season(color.season_id, color.category)
+
+
+@require_POST
+@login_required(login_url="analisis:admin_login")
+def admin_reference_color_delete(request, color_id):
+    if not request.user.is_staff:
+        raise PermissionDenied
+    color = get_object_or_404(ReferenceColor.objects.select_related("season"), pk=color_id)
+    season_key = color.season_id
+    color.delete()
+    messages.success(request, "Warna referensi berhasil dihapus.")
+    return _redirect_to_reference_season(season_key, color.category)
+
+
+@require_POST
+@login_required(login_url="analisis:admin_login")
+def admin_reference_fashion_add(request, season_key):
+    if not request.user.is_staff:
+        raise PermissionDenied
+    season = get_object_or_404(ReferenceSeason, pk=season_key)
+    form = FashionRecommendationForm(request.POST)
+    if form.is_valid():
+        last_position = season.fashion.aggregate(value=Max("position"))["value"]
+        fashion = form.save(commit=False)
+        fashion.season = season
+        fashion.position = (last_position if last_position is not None else -1) + 1
+        fashion.save()
+        messages.success(request, "Rekomendasi fashion berhasil ditambahkan.")
+    else:
+        messages.error(request, f"Data rekomendasi tidak valid: {form.errors.as_text()}")
+    return _redirect_to_reference_season(season.key, "fashion")
+
+
+@require_POST
+@login_required(login_url="analisis:admin_login")
+def admin_reference_fashion_update(request, fashion_id):
+    if not request.user.is_staff:
+        raise PermissionDenied
+    fashion = get_object_or_404(FashionRecommendation.objects.select_related("season"), pk=fashion_id)
+    form = FashionRecommendationForm(request.POST, instance=fashion)
+    if form.is_valid():
+        form.save()
+        messages.success(request, "Rekomendasi fashion berhasil diperbarui.")
+    else:
+        messages.error(request, f"Data rekomendasi tidak valid: {form.errors.as_text()}")
+    return _redirect_to_reference_season(fashion.season_id, "fashion")
+
+
+@require_POST
+@login_required(login_url="analisis:admin_login")
+def admin_reference_fashion_delete(request, fashion_id):
+    if not request.user.is_staff:
+        raise PermissionDenied
+    fashion = get_object_or_404(FashionRecommendation.objects.select_related("season"), pk=fashion_id)
+    season_key = fashion.season_id
+    fashion.delete()
+    messages.success(request, "Rekomendasi fashion berhasil dihapus.")
+    return _redirect_to_reference_season(season_key, "fashion")
+
 
 
 def _alasan(ringkas):
@@ -355,7 +490,7 @@ def hasil(request):
     if not ringkas or ringkas.get("musim") not in data.MUSIM:
         return redirect("analisis:beranda")
     return render(request, "analisis/hasil.html", {
-        "musim": data.MUSIM[ringkas["musim"]],
+        "musim": musim,
         "undertone": ringkas["undertone"].capitalize(),
         "kecerahan": ringkas["kecerahan"],
         "kontras": ringkas["kontras"],
@@ -375,7 +510,11 @@ def kirim_email(request):
     form = KirimHasilForm(request.POST)
     if not form.is_valid():
         return JsonResponse({"ok": False, "galat": {k: v[0] for k, v in form.errors.items()}}, status=400)
-    musim = data.MUSIM[ringkas["musim"]]
+    season = get_object_or_404(
+        ReferenceSeason.objects.prefetch_related("colors", "fashion"),
+        pk=ringkas["musim"],
+    )
+    musim = _reference_display(season)
     isi = render(request, "analisis/email/hasil_email.txt", {
         "nama": form.cleaned_data["nama"], "musim": musim,
         "undertone": ringkas["undertone"].capitalize(),
@@ -416,3 +555,29 @@ def error(request):
     judul, pesan, tips = data.KESALAHAN[kode]
     return render(request, "analisis/error.html", {"judul": judul, "pesan": pesan, "tips": tips, "kode": kode},
                   status=200)
+def _reference_display(season):
+    colors = list(season.colors.all())
+    return {
+        "nama": season.name,
+        "kelas": season.css_class,
+        "deskripsi": season.description,
+        "undertone": season.undertone,
+        "palet": [
+            (color.name, color.hex_code)
+            for color in colors if color.category == ReferenceColor.Category.RECOMMENDED
+        ],
+        "hindari": [
+            (color.name, color.hex_code)
+            for color in colors if color.category == ReferenceColor.Category.AVOID
+        ],
+        "hindari_catatan": season.avoid_note,
+        "fashion": [(item.title, item.description) for item in season.fashion.all()],
+        "ringkasan": season.summary,
+    }
+
+
+    season = get_object_or_404(
+        ReferenceSeason.objects.prefetch_related("colors", "fashion"),
+        pk=ringkas["musim"],
+    )
+    musim = _reference_display(season)

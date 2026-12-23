@@ -8,7 +8,7 @@ from django.urls import reverse
 from django.utils import timezone
 
 from . import data, services
-from .models import AnalysisRecord, DailyAnalysisStat
+from .models import AnalysisRecord, DailyAnalysisStat, FashionRecommendation, ReferenceColor, ReferenceSeason
 
 
 def foto_sintetis(bgr_kulit, ukuran=400, format=".jpg"):
@@ -72,6 +72,24 @@ class HalamanTests(TestCase):
     def test_halaman_dapat_dibuka(self):
         for nama in ("beranda", "kamera", "proses", "error"):
             self.assertEqual(self.client.get(reverse(f"analisis:{nama}")).status_code, 200, nama)
+
+    def test_palete_beranda_diambil_dari_referensi_database(self):
+        color = ReferenceColor.objects.filter(
+            season_id="warm-autumn",
+            category=ReferenceColor.Category.RECOMMENDED,
+        ).order_by("position").first()
+        color.name = "Warna DB Terkini"
+        color.hex_code = "#123ABC"
+        color.save()
+
+        response = self.client.get(reverse("analisis:beranda"))
+
+        self.assertEqual(len(response.context["palettes"]), 4)
+        self.assertEqual(response.context["featured_palette"]["name"], "Warm Autumn")
+        self.assertContains(response, "Warm Autumn")
+        self.assertContains(response, "Warna DB Terkini")
+        self.assertContains(response, "#123ABC")
+        self.assertNotContains(response, "Terracotta")
 
     def test_hasil_tanpa_sesi_kembali_ke_beranda(self):
         self.assertRedirects(self.client.get(reverse("analisis:hasil")), reverse("analisis:beranda"))
@@ -389,3 +407,115 @@ class EtikaAITests(TestCase):
             with mock.patch("analisis.services.analisis_foto", return_value=self._hasil(0.9)):
                 self.client.post(reverse("analisis:api_analisis"), {"foto": self._foto()})
             self.assertEqual(os.listdir(tmp), [])
+class ReferenceManagementTests(TestCase):
+    def setUp(self):
+        self.admin = get_user_model().objects.create_user(
+            username="reference-admin",
+            password="Secure-test-pass-123",
+            is_staff=True,
+        )
+        self.season = ReferenceSeason.objects.get(pk="warm-autumn")
+        self.client.force_login(self.admin)
+
+    def test_seeded_references_are_available_in_admin_and_database(self):
+        self.assertEqual(ReferenceSeason.objects.count(), 4)
+        self.assertEqual(ReferenceColor.objects.filter(category=ReferenceColor.Category.RECOMMENDED).count(), 24)
+        self.assertEqual(ReferenceColor.objects.filter(category=ReferenceColor.Category.AVOID).count(), 16)
+        self.assertEqual(FashionRecommendation.objects.count(), 12)
+
+        response = self.client.get(reverse("analisis:admin_references"))
+        self.assertContains(response, "Terracotta")
+        self.assertContains(response, "Smart casual")
+        self.assertNotContains(response, "hanya tersimpan sementara di browser")
+
+    def test_color_crud_updates_user_result_using_database(self):
+        add_url = reverse("analisis:admin_reference_color_add", args=[self.season.key, "recommended"])
+        response = self.client.post(add_url, {"name": "Test Rose", "hex_code": "#abc123"})
+        self.assertRedirects(
+            response,
+            f"{reverse('analisis:admin_references')}?season=warm-autumn&tab=recommended",
+        )
+        color = ReferenceColor.objects.get(season=self.season, name="Test Rose")
+        self.assertEqual(color.hex_code, "#ABC123")
+
+        response = self.client.post(reverse("analisis:admin_reference_color_update", args=[color.pk]), {
+            "name": "Updated Rose",
+            "hex_code": "#102030",
+        })
+        self.assertEqual(response.status_code, 302)
+        color.refresh_from_db()
+        self.assertEqual(color.name, "Updated Rose")
+        self.assertEqual(color.hex_code, "#102030")
+
+        fashion = FashionRecommendation.objects.filter(season=self.season).first()
+        self.client.post(reverse("analisis:admin_reference_fashion_update", args=[fashion.pk]), {
+            "title": "Gaya baru",
+            "description": "Rekomendasi yang diperbarui dari database.",
+        })
+
+        session = self.client.session
+        session["hasil_analisis"] = {
+            "musim": self.season.key,
+            "undertone": "hangat",
+            "kecerahan": "Sedang",
+            "kontras": "Sedang",
+        }
+        session.save()
+        result = self.client.get(reverse("analisis:hasil"))
+        self.assertContains(result, "Updated Rose")
+        self.assertContains(result, "#102030")
+        self.assertContains(result, "Gaya baru")
+        self.assertContains(result, "Rekomendasi yang diperbarui dari database.")
+        self.assertNotContains(result, "Test Rose")
+
+        delete_url = reverse("analisis:admin_reference_color_delete", args=[color.pk])
+        self.assertEqual(self.client.get(delete_url).status_code, 405)
+        self.client.post(delete_url)
+        self.assertFalse(ReferenceColor.objects.filter(pk=color.pk).exists())
+        self.assertNotContains(self.client.get(reverse("analisis:hasil")), "Updated Rose")
+
+    def test_color_hex_dan_category_divalidasi(self):
+        initial_count = ReferenceColor.objects.count()
+        response = self.client.post(
+            reverse("analisis:admin_reference_color_add", args=[self.season.key, "recommended"]),
+            {"name": "Warna tidak valid", "hex_code": "merah"},
+            follow=True,
+        )
+        self.assertEqual(response.status_code, 200)
+        self.assertEqual(ReferenceColor.objects.count(), initial_count)
+        self.assertContains(response, "Kode warna harus berupa HEX")
+
+        invalid_category = self.client.post(
+            reverse("analisis:admin_reference_color_add", args=[self.season.key, "unknown"]),
+            {"name": "Warna", "hex_code": "#112233"},
+        )
+        self.assertEqual(invalid_category.status_code, 403)
+
+    def test_fashion_recommendation_can_be_created_and_deleted(self):
+        add_url = reverse("analisis:admin_reference_fashion_add", args=[self.season.key])
+        response = self.client.post(add_url, {
+            "title": "Gaya tambahan",
+            "description": "Saran yang disimpan.",
+        })
+        self.assertEqual(response.status_code, 302)
+        fashion = FashionRecommendation.objects.get(season=self.season, title="Gaya tambahan")
+
+        response = self.client.post(reverse("analisis:admin_reference_fashion_delete", args=[fashion.pk]))
+        self.assertEqual(response.status_code, 302)
+        self.assertFalse(FashionRecommendation.objects.filter(pk=fashion.pk).exists())
+
+    def test_non_staff_cannot_change_references(self):
+        self.client.logout()
+        user = get_user_model().objects.create_user(username="regular-user", password="User-pass-123")
+        self.client.force_login(user)
+        initial_count = ReferenceColor.objects.count()
+
+        response = self.client.post(
+            reverse("analisis:admin_reference_color_add", args=[self.season.key, "recommended"]),
+            {"name": "No access", "hex_code": "#112233"},
+        )
+
+        self.assertEqual(response.status_code, 403)
+        self.assertEqual(ReferenceColor.objects.count(), initial_count)
+
+

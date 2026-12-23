@@ -5,18 +5,17 @@
   <div>
     <p class="dashboard-date">Koleksi personal color</p>
     <h2>Referensi warna &amp; fashion</h2>
-    <p class="dashboard-subtitle">Kelola kategori personal color, palet, dan rekomendasi fashion.</p>
-    <p class="sample-notice">Pratinjau desain · perubahan palet hanya tersimpan sementara di browser.</p>
+    <p class="dashboard-subtitle">Perubahan disimpan ke database dan langsung dipakai pada hasil analisis berikutnya.</p>
   </div>
 </header>
 
 <div class="references-layout">
   <nav class="season-list panel" aria-label="Kategori musim">
-    <div class="season-list__heading"><strong>Kategori musim</strong><span>4 kategori aktif</span></div>
+    <div class="season-list__heading"><strong>Kategori musim</strong><span>{{ seasons|length }} kategori aktif</span></div>
     {% for season in seasons %}
-    <button class="season-option{% if season.key == 'warm-autumn' %} is-selected{% endif %}" type="button" data-season-select="{{ season.key }}" aria-pressed="{% if season.key == 'warm-autumn' %}true{% else %}false{% endif %}">
+    <button class="season-option{% if season.key == selected_season %} is-selected{% endif %}" type="button" data-season-select="{{ season.key }}" aria-pressed="{% if season.key == selected_season %}true{% else %}false{% endif %}">
       <span class="season-option__icon season-option__icon--{{ season.kelas }}" aria-hidden="true">{% if season.kelas == 'spring' %}❀{% elif season.kelas == 'summer' %}☼{% elif season.kelas == 'autumn' %}♧{% else %}❄{% endif %}</span>
-      <span class="season-option__copy"><strong>{{ season.label }}</strong><small>{{ season.english_label }} · <span data-color-count>{{ season.palet|length }}</span> warna</small></span>
+      <span class="season-option__copy"><strong>{{ season.label }}</strong><small>{{ season.english_label }} · <span data-color-count>{{ season.palet|length }}</span> warna rekomendasi</small></span>
       <i aria-hidden="true"></i>
     </button>
     {% endfor %}
@@ -24,50 +23,119 @@
 
   <div class="reference-workspace">
     {% for season in seasons %}
-    <section class="season-detail" data-reference-season="{{ season.key }}" {% if season.key != 'warm-autumn' %}hidden{% endif %} aria-label="{{ season.label }}">
+    <section class="season-detail" data-reference-season="{{ season.key }}" {% if season.key != selected_season %}hidden{% endif %} aria-label="{{ season.label }}">
       <div class="season-summary season-summary--{{ season.kelas }}">
         <p>{{ season.english_label }} palette</p>
         <h3>{{ season.label }}</h3>
         <span>{{ season.deskripsi }}</span>
-        <div class="season-summary__swatches" aria-label="Contoh warna">
-          {% for nama, hex in season.palet %}<i style="--swatch-color:{{ hex }}" title="{{ nama }} {{ hex }}"></i>{% endfor %}
+        <div class="season-summary__swatches" aria-label="Warna rekomendasi">
+          {% for color in season.palet %}<i style="--swatch-color:{{ color.hex_code }}" title="{{ color.name }} {{ color.hex_code }}"></i>{% endfor %}
         </div>
       </div>
 
       <section class="panel reference-panel">
         <div class="reference-tabs" role="tablist" aria-label="Konten referensi">
-          <button type="button" class="reference-tab is-active" role="tab" aria-selected="true" data-reference-tab="colors">Palet warna</button>
-          <button type="button" class="reference-tab" role="tab" aria-selected="false" data-reference-tab="fashion">Rekomendasi fashion</button>
+          <button type="button" class="reference-tab{% if selected_tab == 'recommended' %} is-active{% endif %}" role="tab" aria-selected="{% if selected_tab == 'recommended' %}true{% else %}false{% endif %}" data-reference-tab="recommended">Palet rekomendasi</button>
+          <button type="button" class="reference-tab{% if selected_tab == 'avoid' %} is-active{% endif %}" role="tab" aria-selected="{% if selected_tab == 'avoid' %}true{% else %}false{% endif %}" data-reference-tab="avoid">Warna dihindari</button>
+          <button type="button" class="reference-tab{% if selected_tab == 'fashion' %} is-active{% endif %}" role="tab" aria-selected="{% if selected_tab == 'fashion' %}true{% else %}false{% endif %}" data-reference-tab="fashion">Saran fashion</button>
         </div>
 
-        <div class="reference-colors" data-reference-view="colors">
-          <form class="color-add-form" data-color-form>
-            <label class="visually-hidden" for="color-name-{{ season.key }}">Nama warna</label>
-            <input id="color-name-{{ season.key }}" name="name" type="text" placeholder="Nama warna" maxlength="40" required>
-            <label class="color-picker" title="Pilih warna">
-              <span class="visually-hidden">Pilih warna</span>
-              <input name="color" type="color" value="#B55F42">
+        <div class="reference-colors" data-reference-view="recommended" {% if selected_tab != 'recommended' %}hidden{% endif %}>
+          <form class="reference-add-form" method="post" action="{% url 'analisis:admin_reference_color_add' season.key 'recommended' %}">
+            {% csrf_token %}
+            <label>
+              <span>Nama warna</span>
+              <input name="name" type="text" maxlength="40" placeholder="Contoh: Soft Rose" required>
             </label>
-            <output class="color-hex" data-color-hex>#B55F42</output>
+            <label>
+              <span>Kode HEX</span>
+              <input name="hex_code" type="text" maxlength="7" pattern="#[0-9A-Fa-f]{6}" placeholder="#B55F42" required>
+            </label>
             <button type="submit" class="color-add-button"><span aria-hidden="true">＋</span> Tambah warna</button>
           </form>
-          <div class="reference-color-grid" data-color-grid>
-            {% for nama, hex in season.palet %}
-            <article class="reference-color-card" data-color-card>
-              <span class="reference-color-card__swatch" style="--swatch-color:{{ hex }}"></span>
-              <strong data-color-name>{{ nama }}</strong>
-              <div class="reference-color-card__bottom"><code data-color-value>{{ hex }}</code><span class="reference-color-actions"><button type="button" data-edit-color aria-label="Ubah {{ nama }}" title="Ubah warna">♢</button><button type="button" data-remove-color aria-label="Hapus {{ nama }}" title="Hapus warna">♧</button></span></div>
+          <div class="reference-color-grid">
+            {% for color in season.palet %}
+            <article class="reference-color-card">
+              <span class="reference-color-card__swatch" style="--swatch-color:{{ color.hex_code }}"></span>
+              <form class="reference-edit-form" method="post" action="{% url 'analisis:admin_reference_color_update' color.id %}">
+                {% csrf_token %}
+                <label><span class="visually-hidden">Nama warna</span><input name="name" type="text" maxlength="40" value="{{ color.name }}" required></label>
+                <label><span class="visually-hidden">Kode HEX</span><input name="hex_code" type="text" maxlength="7" pattern="#[0-9A-Fa-f]{6}" value="{{ color.hex_code }}" required></label>
+                <button type="submit" class="reference-save-button">Simpan</button>
+              </form>
+              <form method="post" action="{% url 'analisis:admin_reference_color_delete' color.id %}" data-confirm-delete="Hapus warna {{ color.name }}? Warna akan langsung hilang dari rekomendasi pengguna.">
+                {% csrf_token %}
+                <button type="submit" class="user-delete" aria-label="Hapus {{ color.name }}" title="Hapus warna"><span aria-hidden="true">♧</span></button>
+              </form>
             </article>
+            {% empty %}
+              <p class="reference-empty">Belum ada warna rekomendasi untuk kategori ini.</p>
             {% endfor %}
           </div>
         </div>
 
-        <div class="reference-fashion" data-reference-view="fashion" hidden>
-          {% for judul, isi in season.fashion %}
-          <article class="fashion-reference"><span aria-hidden="true">✦</span><div><strong>{{ judul }}</strong><p>{{ isi }}</p></div></article>
+        <div class="reference-colors" data-reference-view="avoid" {% if selected_tab != 'avoid' %}hidden{% endif %}>
+          <form class="reference-add-form" method="post" action="{% url 'analisis:admin_reference_color_add' season.key 'avoid' %}">
+            {% csrf_token %}
+            <label>
+              <span>Nama warna</span>
+              <input name="name" type="text" maxlength="40" placeholder="Contoh: Icy Blue" required>
+            </label>
+            <label>
+              <span>Kode HEX</span>
+              <input name="hex_code" type="text" maxlength="7" pattern="#[0-9A-Fa-f]{6}" placeholder="#B55F42" required>
+            </label>
+            <button type="submit" class="color-add-button"><span aria-hidden="true">＋</span> Tambah warna</button>
+          </form>
+          <div class="reference-color-grid">
+            {% for color in season.hindari %}
+            <article class="reference-color-card">
+              <span class="reference-color-card__swatch" style="--swatch-color:{{ color.hex_code }}"></span>
+              <form class="reference-edit-form" method="post" action="{% url 'analisis:admin_reference_color_update' color.id %}">
+                {% csrf_token %}
+                <label><span class="visually-hidden">Nama warna</span><input name="name" type="text" maxlength="40" value="{{ color.name }}" required></label>
+                <label><span class="visually-hidden">Kode HEX</span><input name="hex_code" type="text" maxlength="7" pattern="#[0-9A-Fa-f]{6}" value="{{ color.hex_code }}" required></label>
+                <button type="submit" class="reference-save-button">Simpan</button>
+              </form>
+              <form method="post" action="{% url 'analisis:admin_reference_color_delete' color.id %}" data-confirm-delete="Hapus warna {{ color.name }}? Perubahan akan langsung terlihat di rekomendasi pengguna.">
+                {% csrf_token %}
+                <button type="submit" class="user-delete" aria-label="Hapus {{ color.name }}" title="Hapus warna"><span aria-hidden="true">♧</span></button>
+              </form>
+            </article>
+            {% empty %}
+              <p class="reference-empty">Belum ada warna yang dihindari untuk kategori ini.</p>
+            {% endfor %}
+          </div>
+          <p class="reference-feedback">{{ season.avoid_note }}</p>
+        </div>
+
+        <div class="reference-fashion" data-reference-view="fashion" {% if selected_tab != 'fashion' %}hidden{% endif %}>
+          <form class="fashion-add-form" method="post" action="{% url 'analisis:admin_reference_fashion_add' season.key %}">
+            {% csrf_token %}
+            <label>Judul rekomendasi<input name="title" type="text" maxlength="60" placeholder="Contoh: Smart casual" required></label>
+            <label>Deskripsi<textarea name="description" rows="3" maxlength="300" placeholder="Tulis saran fashion..." required></textarea></label>
+            <button type="submit" class="color-add-button"><span aria-hidden="true">＋</span> Tambah saran</button>
+          </form>
+          {% for item in season.fashion %}
+          <article class="fashion-reference fashion-reference--editable">
+            <span aria-hidden="true">✦</span>
+            <div class="fashion-reference__edit">
+              <form method="post" action="{% url 'analisis:admin_reference_fashion_update' item.id %}" class="fashion-edit-form">
+                {% csrf_token %}
+                <label>Judul<input name="title" type="text" maxlength="60" value="{{ item.title }}" required></label>
+                <label>Deskripsi<textarea name="description" rows="3" maxlength="300" required>{{ item.description }}</textarea></label>
+                <button type="submit" class="reference-save-button">Simpan</button>
+              </form>
+              <form method="post" action="{% url 'analisis:admin_reference_fashion_delete' item.id %}" data-confirm-delete="Hapus rekomendasi '{{ item.title }}'? Perubahan akan langsung terlihat di hasil pengguna.">
+                {% csrf_token %}
+                <button type="submit" class="user-delete" aria-label="Hapus rekomendasi {{ item.title }}" title="Hapus rekomendasi"><span aria-hidden="true">♧</span></button>
+              </form>
+            </div>
+          </article>
+          {% empty %}
+            <p class="reference-empty">Belum ada saran fashion untuk kategori ini.</p>
           {% endfor %}
         </div>
-        <p class="reference-feedback" data-reference-feedback aria-live="polite"></p>
       </section>
     </section>
     {% endfor %}

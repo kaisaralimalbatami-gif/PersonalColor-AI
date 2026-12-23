@@ -22,12 +22,12 @@ document.addEventListener("DOMContentLoaded", function () {
     }
 
     search.addEventListener("input", updateUsers);
-    list.addEventListener("click", function (event) {
-      const button = event.target.closest("[data-delete-user]");
-      if (!button) return;
-      if (!window.confirm("Hapus rekaman hasil analisis ini secara permanen?")) event.preventDefault();
-    });
   }
+
+  document.addEventListener("submit", function (event) {
+    const form = event.target.closest("[data-confirm-delete]");
+    if (form && !window.confirm(form.dataset.confirmDelete)) event.preventDefault();
+  });
 
   const seasonButtons = document.querySelectorAll("[data-season-select]");
   if (seasonButtons.length) {
@@ -40,6 +40,14 @@ document.addEventListener("DOMContentLoaded", function () {
       document.querySelectorAll("[data-reference-season]").forEach(function (section) {
         section.hidden = section.dataset.referenceSeason !== key;
       });
+      const url = new URL(window.location.href);
+      url.searchParams.set("season", key);
+      window.history.replaceState(null, "", url);
+    }
+
+    const activeSeason = document.querySelector("[data-reference-season]:not([hidden])");
+    if (activeSeason) {
+      selectSeason(activeSeason.dataset.referenceSeason);
     }
 
     seasonButtons.forEach(function (button) {
@@ -49,75 +57,6 @@ document.addEventListener("DOMContentLoaded", function () {
     });
 
     document.querySelectorAll("[data-reference-season]").forEach(function (section) {
-      const colorInput = section.querySelector('input[type="color"]');
-      const hexOutput = section.querySelector("[data-color-hex]");
-      const form = section.querySelector("[data-color-form]");
-      const grid = section.querySelector("[data-color-grid]");
-      const feedback = section.querySelector("[data-reference-feedback]");
-
-      function updateColorCount() {
-        const seasonButton = document.querySelector('[data-season-select="' + section.dataset.referenceSeason + '"]');
-        seasonButton.querySelector("[data-color-count]").textContent = grid.querySelectorAll("[data-color-card]").length;
-      }
-
-      colorInput.addEventListener("input", function () {
-        hexOutput.value = colorInput.value.toUpperCase();
-        hexOutput.textContent = colorInput.value.toUpperCase();
-      });
-
-      form.addEventListener("submit", function (event) {
-        event.preventDefault();
-        const name = form.elements.name.value.trim();
-        const color = colorInput.value.toUpperCase();
-        if (!name) return;
-        const card = document.createElement("article");
-        card.className = "reference-color-card";
-        card.dataset.colorCard = "";
-        card.innerHTML = '<span class="reference-color-card__swatch" data-color-swatch></span>' +
-          '<strong data-color-name></strong><div class="reference-color-card__bottom">' +
-          '<code data-color-value></code><span class="reference-color-actions">' +
-          '<button type="button" data-edit-color aria-label="Ubah warna" title="Ubah warna">♢</button>' +
-          '<button type="button" data-remove-color aria-label="Hapus warna" title="Hapus warna">♧</button>' +
-          "</span></div>";
-        card.querySelector("[data-color-name]").textContent = name;
-        card.querySelector("[data-color-value]").textContent = color;
-        card.querySelector("[data-color-swatch]").style.setProperty("--swatch-color", color);
-        grid.append(card);
-        updateColorCount();
-        form.reset();
-        colorInput.value = "#B55F42";
-        hexOutput.value = "#B55F42";
-        hexOutput.textContent = "#B55F42";
-        feedback.textContent = "Warna ditambahkan untuk pratinjau ini.";
-      });
-
-      grid.addEventListener("click", function (event) {
-        const button = event.target.closest("button");
-        if (!button) return;
-        const card = button.closest("[data-color-card]");
-        if (button.hasAttribute("data-remove-color")) {
-          card.remove();
-          updateColorCount();
-          feedback.textContent = "Warna dihapus dari pratinjau ini.";
-          return;
-        }
-        if (button.hasAttribute("data-edit-color")) {
-          const name = window.prompt("Nama warna:", card.querySelector("[data-color-name]").textContent);
-          if (name === null) return;
-          const color = window.prompt("Kode warna HEX:", card.querySelector("[data-color-value]").textContent);
-          if (color === null) return;
-          if (!/^#[0-9a-f]{6}$/i.test(color.trim())) {
-            feedback.textContent = "Kode warna harus berupa HEX, contoh #B55F42.";
-            return;
-          }
-          const normalizedColor = color.trim().toUpperCase();
-          card.querySelector("[data-color-name]").textContent = name.trim() || "Warna tanpa nama";
-          card.querySelector("[data-color-value]").textContent = normalizedColor;
-          card.querySelector(".reference-color-card__swatch").style.setProperty("--swatch-color", normalizedColor);
-          feedback.textContent = "Warna diperbarui untuk pratinjau ini.";
-        }
-      });
-
       section.querySelectorAll("[data-reference-tab]").forEach(function (tab) {
         tab.addEventListener("click", function () {
           const selectedView = tab.dataset.referenceTab;

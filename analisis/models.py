@@ -1,3 +1,4 @@
+from django.core.validators import RegexValidator
 from django.db import models
 from django.db.models import F
 from django.utils import timezone
@@ -16,6 +17,65 @@ SEASON_CHOICES = (
     ("warm-autumn", "Warm Autumn"),
     ("cool-winter", "Cool Winter"),
 )
+
+HEX_COLOR_VALIDATOR = RegexValidator(
+    regex=r"^#[0-9A-Fa-f]{6}$",
+    message="Kode warna harus berupa HEX, contoh #B55F42.",
+)
+
+
+class ReferenceSeason(models.Model):
+    key = models.SlugField(max_length=32, primary_key=True)
+    name = models.CharField(max_length=40)
+    css_class = models.SlugField(max_length=16)
+    description = models.TextField()
+    undertone = models.CharField(max_length=16)
+    avoid_note = models.TextField()
+    summary = models.TextField()
+    position = models.PositiveSmallIntegerField(default=0)
+
+    class Meta:
+        ordering = ("position", "key")
+        verbose_name = "kategori referensi warna"
+        verbose_name_plural = "kategori referensi warna"
+
+    def __str__(self):
+        return self.name
+
+
+class ReferenceColor(models.Model):
+    class Category(models.TextChoices):
+        RECOMMENDED = "recommended", "Palet rekomendasi"
+        AVOID = "avoid", "Warna yang dihindari"
+
+    season = models.ForeignKey(ReferenceSeason, on_delete=models.CASCADE, related_name="colors")
+    category = models.CharField(max_length=12, choices=Category.choices)
+    name = models.CharField(max_length=40)
+    hex_code = models.CharField(max_length=7, validators=[HEX_COLOR_VALIDATOR])
+    position = models.PositiveSmallIntegerField(default=0)
+
+    class Meta:
+        ordering = ("position", "id")
+        verbose_name = "warna referensi"
+        verbose_name_plural = "warna referensi"
+
+    def __str__(self):
+        return f"{self.name} ({self.hex_code})"
+
+
+class FashionRecommendation(models.Model):
+    season = models.ForeignKey(ReferenceSeason, on_delete=models.CASCADE, related_name="fashion")
+    title = models.CharField(max_length=60)
+    description = models.TextField(max_length=300)
+    position = models.PositiveSmallIntegerField(default=0)
+
+    class Meta:
+        ordering = ("position", "id")
+        verbose_name = "rekomendasi fashion"
+        verbose_name_plural = "rekomendasi fashion"
+
+    def __str__(self):
+        return self.title
 
 
 class AnalysisRecord(models.Model):

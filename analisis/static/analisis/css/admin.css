@@ -440,6 +440,7 @@ button, input { font: inherit; }
 .admin-messages { margin-bottom: 14px; }
 .admin-message { margin: 0; padding: 10px 13px; border-radius: 8px; font-size: 12px; }
 .admin-message--success { background: #eaf6ef; color: #258151; }
+.admin-message--error { background: #fff1f0; color: #a9363b; }
 .users-table-wrap { overflow-x: auto; }
 .users-table { width: 100%; border-collapse: collapse; text-align: left; }
 .users-table th { height: 31px; padding: 0 12px; background: #fcfaf9; color: #958a8d; font-size: 8px; font-weight: 500; letter-spacing: .03em; text-transform: uppercase; white-space: nowrap; }
@@ -497,11 +498,6 @@ button, input { font: inherit; }
 .reference-tab { position: relative; padding: 0 3px; border: 0; background: transparent; color: #8e8286; cursor: pointer; font-size: 8px; }
 .reference-tab.is-active { color: var(--plum); }
 .reference-tab.is-active::after { position: absolute; right: 0; bottom: -1px; left: 0; height: 2px; background: #a9516c; content: ""; }
-.color-add-form { display: grid; grid-template-columns: minmax(80px, 1fr) 28px 56px auto; align-items: center; gap: 6px; padding: 11px 0; border-bottom: 1px solid #f2ecea; }
-.color-add-form > input[type="text"] { width: 100%; min-width: 0; height: 27px; padding: 0 9px; border: 1px solid #e8dfdc; border-radius: 6px; font-size: 8px; }
-.color-picker { display: grid; width: 27px; height: 27px; place-items: center; border: 1px solid #e8dfdc; border-radius: 6px; cursor: pointer; }
-.color-picker input { width: 15px; height: 15px; padding: 0; border: 0; background: transparent; cursor: pointer; }
-.color-hex { color: #73686b; font: 7px var(--sans); }
 .color-add-button { display: inline-flex; height: 27px; align-items: center; justify-content: center; gap: 4px; padding: 0 8px; border: 0; border-radius: 6px; background: var(--plum); color: white; cursor: pointer; font-size: 7px; white-space: nowrap; }
 .color-add-button:hover { background: var(--plum-dark); }
 .reference-color-grid { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 8px; padding-top: 10px; }
@@ -513,6 +509,22 @@ button, input { font: inherit; }
 .reference-color-actions { display: flex; gap: 2px; }
 .reference-color-actions button { display: grid; width: 17px; height: 17px; place-items: center; padding: 0; border: 0; border-radius: 4px; background: transparent; color: #958a8d; cursor: pointer; font-size: 9px; }
 .reference-color-actions button:hover { background: #f6efed; color: var(--plum); }
+.reference-add-form, .fashion-add-form { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); align-items: end; gap: 8px; padding: 11px 0; border-bottom: 1px solid #f2ecea; }
+.reference-add-form label, .fashion-add-form label, .fashion-edit-form label { display: grid; gap: 4px; color: #766b6f; font-size: 8px; }
+.reference-add-form input, .fashion-add-form input, .fashion-add-form textarea, .fashion-edit-form input, .fashion-edit-form textarea { width: 100%; min-width: 0; min-height: 28px; padding: 5px 7px; border: 1px solid #e8dfdc; border-radius: 6px; color: var(--ink); font: 8px var(--sans); }
+.fashion-add-form textarea, .fashion-edit-form textarea { resize: vertical; }
+.reference-add-form .color-add-button, .fashion-add-form .color-add-button { grid-column: 1 / -1; justify-self: start; }
+.reference-color-card { display: grid; align-content: start; gap: 5px; }
+.reference-edit-form { display: grid; gap: 5px; }
+.reference-edit-form input { width: 100%; min-width: 0; height: 25px; padding: 0 5px; border: 1px solid #e8dfdc; border-radius: 5px; color: var(--ink); font: 8px var(--sans); }
+.reference-save-button { min-height: 23px; padding: 0 7px; border: 0; border-radius: 5px; background: #f3ecef; color: var(--plum); cursor: pointer; font-size: 8px; }
+.reference-save-button:hover { background: #eadde5; }
+.reference-color-card > form:last-child { justify-self: end; }
+.fashion-reference--editable { align-items: flex-start; }
+.fashion-reference__edit { display: grid; width: 100%; grid-template-columns: minmax(0, 1fr) auto; gap: 6px; }
+.fashion-edit-form { display: grid; gap: 7px; }
+.fashion-reference__edit > form:last-child { align-self: start; }
+.reference-empty { grid-column: 1 / -1; margin: 0; padding: 12px; color: var(--muted); font-size: 9px; }
 .reference-fashion { display: grid; gap: 8px; padding: 12px 0 3px; }
 .fashion-reference { display: flex; gap: 10px; padding: 11px; border: 1px solid #f0e9e7; border-radius: 8px; }
 .fashion-reference > span { color: var(--plum); }
@@ -596,7 +608,6 @@ button, input { font: inherit; }
   .references-layout { grid-template-columns: minmax(0, 1fr); }
   .season-list { grid-template-columns: repeat(2, minmax(0, 1fr)); }
   .season-list__heading { grid-column: 1 / -1; }
-  .color-add-form { grid-template-columns: minmax(0, 1fr) 28px 56px; }
   .color-add-button { grid-column: 1 / -1; width: 100%; }
   .users-table-wrap { max-width: 100%; }
   .users-table { min-width: 520px; }
